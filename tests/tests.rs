@@ -138,8 +138,8 @@ fn test_util_name_via_symlink_by_path() {
     let dir = tempfile::tempdir().unwrap();
     let link = dir.path().join("rev");
     symlink(TESTS_BINARY, &link).unwrap();
-    // uucore 0.2.2 uses argv[0] verbatim, including the directory.
-    let name = link.to_str().unwrap();
+    // uucore uses only the basename of argv[0], without the directory.
+    let name = "rev";
 
     let output = Command::new(&link).arg("--version").output().unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();

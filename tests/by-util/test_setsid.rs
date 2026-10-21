@@ -103,7 +103,9 @@ mod unix {
             .fails()
             .code_is(1)
             .no_stdout()
-            .stderr_is("setsid: failed to set the controlling terminal: Permission denied\r\n");
+            .stderr_is(
+                "setsid: failed to set the controlling terminal: Operation not permitted\r\n",
+            );
     }
 
     // Runs setsid with `args` under a simulated terminal and checks the
