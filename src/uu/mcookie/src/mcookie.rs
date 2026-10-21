@@ -13,7 +13,7 @@ use md5::{Digest, Md5};
 use rand::Rng;
 use uucore::{
     error::{UResult, USimpleError},
-    format_usage, help_about, help_usage,
+    format_usage,
     parser::parse_size,
 };
 
@@ -23,8 +23,8 @@ mod options {
     pub const VERBOSE: &str = "verbose";
 }
 
-const ABOUT: &str = help_about!("mcookie.md");
-const USAGE: &str = help_usage!("mcookie.md");
+const ABOUT: &str = "Generate magic cookies for xauth.";
+const USAGE: &str = "{} [OPTION]...";
 
 const RANDOM_BYTES: usize = 128;
 const MAX_DEFAULT: u64 = 4096;

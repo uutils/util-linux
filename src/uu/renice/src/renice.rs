@@ -10,10 +10,10 @@ use std::env;
 #[cfg(not(windows))]
 use std::io::Error;
 use std::process;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
-const ABOUT: &str = help_about!("renice.md");
-const USAGE: &str = help_usage!("renice.md");
+const ABOUT: &str = "Alter priority of running processes";
+const USAGE: &str = "{} [--priority|--relative] priority [-g|-p|-u] identifier...";
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
