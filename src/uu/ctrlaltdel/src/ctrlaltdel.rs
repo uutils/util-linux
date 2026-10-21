@@ -4,10 +4,10 @@
 // file that was distributed with this source code.
 
 use clap::{crate_version, Arg, ArgAction, Command};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
-const ABOUT: &str = help_about!("ctrlaltdel.md");
-const USAGE: &str = help_usage!("ctrlaltdel.md");
+const ABOUT: &str = "set the function of the ctrl-alt-del combination";
+const USAGE: &str = "{} hard|soft";
 
 #[cfg(target_os = "linux")]
 const CTRL_ALT_DEL_PATH: &str = "/proc/sys/kernel/ctrl-alt-del";

@@ -6,10 +6,10 @@
 use clap::builder::ValueParser;
 use clap::{crate_version, Command};
 use clap::{Arg, ArgAction};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
-const ABOUT: &str = help_about!("setsid.md");
-const USAGE: &str = help_usage!("setsid.md");
+const ABOUT: &str = "Run a program in a new session.";
+const USAGE: &str = "{} [options] <program> [argument ...]";
 
 #[cfg(target_family = "unix")]
 mod unix {
