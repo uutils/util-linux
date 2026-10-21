@@ -123,3 +123,34 @@ fn test_list() {
         assert!(lines.contains(&"dmesg"));
     }
 }
+
+/// Checks the program name reported when `rev` is run via a symlink by path.
+#[cfg(all(unix, feature = "rev"))]
+#[test]
+fn test_util_name_via_symlink_by_path() {
+    use std::os::unix::fs::symlink;
+    use std::process::Command;
+
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("rev");
+    symlink(TESTS_BINARY, &link).unwrap();
+    // uucore 0.2.2 uses argv[0] verbatim, including the directory.
+    let name = link.to_str().unwrap();
+
+    let output = Command::new(&link).arg("--version").output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success());
+    assert!(
+        stdout.starts_with(&format!("{name} ")),
+        "stdout: {stdout:?}"
+    );
+
+    let missing = dir.path().join("missing");
+    let output = Command::new(&link).arg(&missing).output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr.starts_with(&format!("{name}: cannot open {}: ", missing.display())),
+        "stderr: {stderr:?}"
+    );
+}
