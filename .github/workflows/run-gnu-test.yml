@@ -7,6 +7,15 @@ on:
     branches:
       - 'main'
 
+# The job only needs to check out the repository.
+permissions:
+  contents: read
+
+# Cancel superseded PR/branch runs, but let in-progress runs on main finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   native:
     name: Run GNU tests (native)
