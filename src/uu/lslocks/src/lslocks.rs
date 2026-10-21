@@ -27,7 +27,7 @@ use std::ptr;
 use std::str::FromStr;
 
 use clap::{Arg, ArgAction, ArgMatches, Command, crate_version, value_parser};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 #[cfg(target_os = "linux")]
 use crate::column::{ColumnInfo, OutputColumns};
@@ -60,8 +60,12 @@ mod options {
     pub static RAW: &str = "raw";
 }
 
-const ABOUT: &str = help_about!("lslocks.md");
-const USAGE: &str = help_usage!("lslocks.md");
+const ABOUT: &str = "list local system locks.";
+const USAGE: &str = "\
+{} [-b|--bytes] [-i|--noinaccessible] [-J|--json|-r|--raw] [-n|--noheadings] [-o list|--output list] [--output-all] [-p pid|--pid pid] [-u|--notruncate]
+{} {-H|--list-columns} [-J|--json|-r|--raw]
+{} {-V|--version}
+{} {-h|--help}";
 
 pub fn uu_app() -> Command {
     Command::new(uucore::util_name())
