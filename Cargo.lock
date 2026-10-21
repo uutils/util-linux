@@ -1653,7 +1653,6 @@ dependencies = [
  "uu_setsid",
  "uu_uuidgen",
  "uucore 0.2.2",
- "uuhelp_parser",
  "uuid",
  "uutests",
  "xattr",
