@@ -15,7 +15,7 @@ repository = "https://github.com/uutils/util-linux"
 readme = "README.md"
 keywords = ["util-linux", "uutils", "cross-platform", "cli", "utility"]
 categories = ["command-line-utilities"]
-rust-version = "1.88.0"
+rust-version = "1.89.0"
 edition = "2021"
 
 build = "build.rs"
@@ -74,7 +74,7 @@ smartcols-sys = "0.1"
 tempfile = "3.9.0"
 textwrap = { version = "0.16.0", features = ["terminal_size"] }
 thiserror = "2.0"
-uucore = "0.2.2"
+uucore = "0.13.0"
 uuid = { version = "1.16.0", features = ["rng-rand"] }
 uutests = "0.13.0"
 windows = { version = "0.101.0" }
