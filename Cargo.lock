@@ -1620,6 +1620,7 @@ dependencies = [
  "uu_chcpu",
  "uu_ctrlaltdel",
  "uu_dmesg",
+ "uu_flock",
  "uu_fsfreeze",
  "uu_hexdump",
  "uu_last",
@@ -1692,6 +1693,16 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "uucore",
+]
+
+[[package]]
+name = "uu_flock"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "libc",
+ "thiserror",
  "uucore",
 ]
 
