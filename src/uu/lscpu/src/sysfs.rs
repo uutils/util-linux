@@ -40,7 +40,9 @@ pub struct Cpu {
     // i64 rather than usize: the kernel reports -1 when the architecture
     // does not expose physical package information
     pub pkg_id: i64,
-    pub core_id: usize,
+    // `None` when sysfs does not report a core id for this CPU; such a CPU is
+    // treated as its own core instead of falling back to its index.
+    pub core_id: Option<usize>,
     pub caches: Vec<CpuCache>,
 }
 
@@ -72,15 +74,14 @@ impl CpuTopology {
             let cpu_dir = system_path(root, &format!("/sys/devices/system/cpu/cpu{cpu_index}/"));
 
             // Keep reporting partial topology when sysfs is incomplete: -1
-            // means an unknown package, and a CPU without core_id falls back
-            // to its CPU index instead of failing the whole command.
+            // means an unknown package, and a CPU without core_id is treated
+            // as its own core instead of failing the whole command.
             let pkg_id = read_trimmed(&cpu_dir.join("topology/physical_package_id"))
                 .and_then(|value| value.parse::<i64>().ok())
                 .unwrap_or(-1);
 
             let core_id = read_trimmed(&cpu_dir.join("topology/core_id"))
-                .and_then(|value| value.parse::<usize>().ok())
-                .unwrap_or(cpu_index);
+                .and_then(|value| value.parse::<usize>().ok());
 
             let caches = read_cpu_caches(root, cpu_index);
 
@@ -103,8 +104,18 @@ impl CpuTopology {
     }
 
     pub fn core_count(&self) -> usize {
-        let core_ids: HashSet<_> = self.cpus.iter().map(|cpu| cpu.core_id).collect();
-        core_ids.len()
+        // core_id is only unique within a package, so known cores are keyed by
+        // (package, core) to avoid merging same-numbered cores from different
+        // sockets. A CPU without a core_id is counted as its own core; using
+        // its index as the id could collide with a real core_id of another
+        // CPU.
+        let known_cores: HashSet<(i64, usize)> = self
+            .cpus
+            .iter()
+            .filter_map(|cpu| cpu.core_id.map(|core_id| (cpu.pkg_id, core_id)))
+            .collect();
+        let unknown_cores = self.cpus.iter().filter(|cpu| cpu.core_id.is_none()).count();
+        known_cores.len() + unknown_cores
     }
 }
 
@@ -354,13 +365,13 @@ fn test_socket_count_with_unknown_package_id() {
             Cpu {
                 _index: 0,
                 pkg_id: -1,
-                core_id: 0,
+                core_id: Some(0),
                 caches: vec![],
             },
             Cpu {
                 _index: 1,
                 pkg_id: -1,
-                core_id: 1,
+                core_id: Some(1),
                 caches: vec![],
             },
         ],
