@@ -345,6 +345,27 @@ fn test_sysroot_missing_topology() {
 
 #[test]
 #[cfg(target_os = "linux")]
+fn test_sysroot_single_cpu_missing_core_id() {
+    let test_root = TestSysCpu::new();
+
+    // cpu0 reports a core_id that equals cpu1's CPU index, while cpu1 has no
+    // core_id. Both CPUs live on the same package, so they must still be
+    // counted as two distinct cores; falling back to cpu1's index as its
+    // core_id would collide with cpu0 and undercount the cores.
+    test_root.write_relative("sys/devices/system/cpu/cpu0/topology/core_id", "1\n");
+    test_root.remove_file("sys/devices/system/cpu/cpu1/topology/core_id");
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "CPU(s)", "2");
+    assert_field(stdout, "Thread(s) per core", "1");
+    assert_field(stdout, "Core(s) per socket", "2");
+    assert_field(stdout, "Socket(s)", "1");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
 fn test_sysroot_invalid_cpu_list() {
     let test_root = TestSysCpu::new();
     test_root.write_relative("sys/devices/system/cpu/online", "0-abc\n");
