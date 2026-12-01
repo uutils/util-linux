@@ -30,7 +30,7 @@ jobs:
           sudo apt-get update --quiet
           # omit preinstalled tools <https://github.com/actions/runner-images/tree/main/images/ubuntu>
           sudo apt-get install -y \
-            autopoint gettext bc socat ntp squashfs-tools \
+            autopoint gettext bc socat ntpsec squashfs-tools \
             libcap-ng-dev libpam-dev libudev-dev python3-dev libmount-dev libclang-dev libsmartcols-dev
       - name: Build GNU tests
         run: |
