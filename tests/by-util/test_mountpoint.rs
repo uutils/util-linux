@@ -94,3 +94,77 @@ fn test_quiet_nonexistent_path() {
         .code_is(1)
         .no_output();
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_fs_devno_of_root() {
+    // the device number of the topmost mount on `/`, as in mountinfo
+    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap();
+    let devno = mountinfo
+        .lines()
+        .rev()
+        .find_map(|line| {
+            let fields: Vec<&str> = line.split(' ').collect();
+            (fields[4] == "/").then(|| fields[2].to_string())
+        })
+        .unwrap();
+    for flag in ["-d", "--fs-devno"] {
+        new_ucmd!()
+            .args(&[flag, "/"])
+            .succeeds()
+            .stdout_is(format!("{devno}\n"));
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn test_fs_devno_not_a_mountpoint() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("dir");
+    ucmd.args(&["-d", &at.plus_as_string("dir")])
+        .fails()
+        .code_is(32)
+        .stdout_is(format!(
+            "{} is not a mountpoint\n",
+            at.plus_as_string("dir")
+        ));
+}
+
+#[test]
+#[cfg(unix)]
+fn test_devno_not_a_block_device() {
+    for flag in ["-x", "--devno"] {
+        new_ucmd!()
+            .args(&[flag, "/dev/null"])
+            .fails()
+            .code_is(32)
+            .no_stdout()
+            .stderr_is("mountpoint: /dev/null: not a block device\n");
+    }
+    new_ucmd!()
+        .args(&["-x", "does-not-exist"])
+        .fails()
+        .code_is(1)
+        .stderr_contains("does-not-exist: No such file or directory");
+}
+
+#[test]
+#[cfg(unix)]
+fn test_quiet_with_devno_flags() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("dir");
+    ucmd.args(&["-q", "-d", &at.plus_as_string("dir")])
+        .fails()
+        .code_is(32)
+        .no_output();
+    new_ucmd!()
+        .args(&["-q", "-x", "/dev/null"])
+        .fails()
+        .code_is(32)
+        .no_output();
+    new_ucmd!()
+        .args(&["-q", "-x", "does-not-exist"])
+        .fails()
+        .code_is(1)
+        .no_output();
+}
