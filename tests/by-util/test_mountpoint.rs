@@ -66,3 +66,33 @@ fn test_proc_is_a_mountpoint() {
         .succeeds()
         .stdout_is("/proc/ is a mountpoint\n");
 }
+
+#[test]
+#[cfg(unix)]
+fn test_quiet_mountpoint() {
+    for flag in ["-q", "--quiet"] {
+        new_ucmd!().args(&[flag, "/"]).succeeds().no_output();
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn test_quiet_not_a_mountpoint() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("dir");
+    ucmd.args(&["-q", &at.plus_as_string("dir")])
+        .current_dir("/")
+        .fails()
+        .code_is(32)
+        .no_output();
+}
+
+#[test]
+#[cfg(unix)]
+fn test_quiet_nonexistent_path() {
+    new_ucmd!()
+        .args(&["-q", "does-not-exist"])
+        .fails()
+        .code_is(1)
+        .no_output();
+}
