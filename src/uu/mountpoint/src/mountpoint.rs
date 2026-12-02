@@ -65,25 +65,19 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     Ok(())
 }
 
-/// A path is a mount point when the kernel lists it in mountinfo, which also
-/// covers bind mounts on the same device and mounts on files. Without /proc
-/// (a chroot, early boot) it falls back to comparing with the parent.
-#[cfg(target_os = "linux")]
+/// A path is a mount point when it has a filesystem mounted on it.
+#[cfg(not(windows))]
 fn is_mountpoint(path: &str) -> std::io::Result<bool> {
-    use std::os::unix::ffi::OsStrExt;
-
-    let target = fs::canonicalize(path)?;
-    let Ok(mountinfo) = fs::read("/proc/self/mountinfo") else {
-        return is_mountpoint_by_device(path);
-    };
-    Ok(mountinfo
-        .split(|&b| b == b'\n')
-        .filter_map(|line| line.split(|&b| b == b' ').nth(4))
-        .any(|mount_point| unescape_mountinfo(mount_point) == target.as_os_str().as_bytes()))
+    fs_devno(path).map(|devno| devno.is_some())
 }
 
 /// The `major:minor` of the filesystem mounted on `path`, or `None` when it is
-/// not a mount point. Like util-linux, this is the device number of the
+/// not a mount point. On Linux a path is a mount point when the kernel lists
+/// it in mountinfo, which also covers bind mounts on the same device and
+/// mounts on files. Without /proc (a chroot, early boot), and on other
+/// systems, it falls back to comparing with the parent.
+///
+/// Like util-linux, this is the device number of the
 /// topmost (last) mountinfo entry for the path, which can differ from the
 /// path's `st_dev`, for example for a bind-mounted file.
 #[cfg(target_os = "linux")]
@@ -125,9 +119,10 @@ fn fs_devno(_path: &str) -> std::io::Result<Option<String>> {
 #[cfg(not(windows))]
 fn format_devno(dev: u64) -> String {
     // dev_t is narrower than u64 on some platforms, such as macOS
-    #[allow(clippy::unnecessary_cast)]
-    let dev = dev as libc::dev_t;
-    format!("{}:{}", libc::major(dev), libc::minor(dev))
+    match libc::dev_t::try_from(dev) {
+        Ok(dev) => format!("{}:{}", libc::major(dev), libc::minor(dev)),
+        Err(_) => dev.to_string(),
+    }
 }
 
 /// Prints the `major:minor` of the block device `path`.
@@ -182,11 +177,6 @@ fn unescape_mountinfo(field: &[u8]) -> Vec<u8> {
         }
     }
     out
-}
-
-#[cfg(all(not(windows), not(target_os = "linux")))]
-fn is_mountpoint(path: &str) -> std::io::Result<bool> {
-    is_mountpoint_by_device(path)
 }
 
 #[cfg(not(windows))]
