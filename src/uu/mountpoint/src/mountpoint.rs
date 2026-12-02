@@ -3,8 +3,8 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use clap::Arg;
 use clap::{crate_version, Command};
+use clap::{Arg, ArgAction};
 use std::env;
 #[cfg(not(windows))]
 use std::fs;
@@ -23,6 +23,20 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let path = matches.get_one::<String>("path");
 
     if let Some(path) = path {
+        if matches.get_flag("devno") {
+            return print_block_devno(path);
+        }
+        if matches.get_flag("fs-devno") {
+            match fs_devno(path) {
+                Ok(Some(devno)) => println!("{devno}"),
+                Ok(None) => {
+                    println!("{path} is not a mountpoint");
+                    set_exit_code(32);
+                }
+                Err(e) => return Err(USimpleError::new(1, format!("{path}: {}", strip_errno(&e)))),
+            }
+            return Ok(());
+        }
         match is_mountpoint(path) {
             Ok(true) => println!("{path} is a mountpoint"),
             Ok(false) => {
@@ -39,21 +53,87 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     Ok(())
 }
 
-/// A path is a mount point when the kernel lists it in mountinfo, which also
-/// covers bind mounts on the same device and mounts on files. Without /proc
-/// (a chroot, early boot) it falls back to comparing with the parent.
-#[cfg(target_os = "linux")]
+/// A path is a mount point when it has a filesystem mounted on it.
+#[cfg(not(windows))]
 fn is_mountpoint(path: &str) -> std::io::Result<bool> {
+    fs_devno(path).map(|devno| devno.is_some())
+}
+
+/// The `major:minor` of the filesystem mounted on `path`, or `None` when it is
+/// not a mount point. On Linux a path is a mount point when the kernel lists
+/// it in mountinfo, which also covers bind mounts on the same device and
+/// mounts on files. Without /proc (a chroot, early boot), and on other
+/// systems, it falls back to comparing with the parent.
+///
+/// Like util-linux, this is the device number of the
+/// topmost (last) mountinfo entry for the path, which can differ from the
+/// path's `st_dev`, for example for a bind-mounted file.
+#[cfg(target_os = "linux")]
+fn fs_devno(path: &str) -> std::io::Result<Option<String>> {
     use std::os::unix::ffi::OsStrExt;
 
     let target = fs::canonicalize(path)?;
     let Ok(mountinfo) = fs::read("/proc/self/mountinfo") else {
-        return is_mountpoint_by_device(path);
+        return fs_devno_by_device(path);
     };
-    Ok(mountinfo
-        .split(|&b| b == b'\n')
-        .filter_map(|line| line.split(|&b| b == b' ').nth(4))
-        .any(|mount_point| unescape_mountinfo(mount_point) == target.as_os_str().as_bytes()))
+    // the last entry for a mount point is the topmost mount
+    Ok(mountinfo.rsplit(|&b| b == b'\n').find_map(|line| {
+        let mut fields = line.split(|&b| b == b' ');
+        let devno = fields.nth(2)?;
+        let mount_point = fields.nth(1)?;
+        (unescape_mountinfo(mount_point) == target.as_os_str().as_bytes())
+            .then(|| String::from_utf8_lossy(devno).into_owned())
+    }))
+}
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+fn fs_devno(path: &str) -> std::io::Result<Option<String>> {
+    fs_devno_by_device(path)
+}
+
+#[cfg(not(windows))]
+fn fs_devno_by_device(path: &str) -> std::io::Result<Option<String>> {
+    if !is_mountpoint_by_device(path)? {
+        return Ok(None);
+    }
+    Ok(Some(format_devno(fs::metadata(path)?.dev())))
+}
+
+#[cfg(windows)]
+fn fs_devno(_path: &str) -> std::io::Result<Option<String>> {
+    Ok(None)
+}
+
+#[cfg(not(windows))]
+fn format_devno(dev: u64) -> String {
+    // dev_t is narrower than u64 on some platforms, such as macOS
+    match libc::dev_t::try_from(dev) {
+        Ok(dev) => format!("{}:{}", libc::major(dev), libc::minor(dev)),
+        Err(_) => dev.to_string(),
+    }
+}
+
+/// Prints the `major:minor` of the block device `path`.
+#[cfg(not(windows))]
+fn print_block_devno(path: &str) -> UResult<()> {
+    use std::os::unix::fs::FileTypeExt;
+
+    let metadata = fs::metadata(path)
+        .map_err(|e| USimpleError::new(1, format!("{path}: {}", strip_errno(&e))))?;
+    if metadata.file_type().is_block_device() {
+        println!("{}", format_devno(metadata.rdev()));
+    } else {
+        uucore::show_error!("{path}: not a block device");
+        set_exit_code(32);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn print_block_devno(path: &str) -> UResult<()> {
+    uucore::show_error!("{path}: not a block device");
+    set_exit_code(32);
+    Ok(())
 }
 
 /// mountinfo writes space, tab, newline and backslash as `\ooo` octal escapes.
@@ -77,11 +157,6 @@ fn unescape_mountinfo(field: &[u8]) -> Vec<u8> {
         }
     }
     out
-}
-
-#[cfg(all(not(windows), not(target_os = "linux")))]
-fn is_mountpoint(path: &str) -> std::io::Result<bool> {
-    is_mountpoint_by_device(path)
 }
 
 #[cfg(not(windows))]
@@ -108,6 +183,20 @@ pub fn uu_app() -> Command {
         .about(ABOUT)
         .override_usage(format_usage(USAGE))
         .infer_long_args(true)
+        .arg(
+            Arg::new("fs-devno")
+                .short('d')
+                .long("fs-devno")
+                .action(ArgAction::SetTrue)
+                .help("Print the major/minor device number of the filesystem mounted on PATH"),
+        )
+        .arg(
+            Arg::new("devno")
+                .short('x')
+                .long("devno")
+                .action(ArgAction::SetTrue)
+                .help("Print the major/minor device number of the block device PATH"),
+        )
         .arg(
             Arg::new("path")
                 .value_name("PATH")
