@@ -325,6 +325,59 @@ fn test_sysroot_unknown_cache_type() {
 
 #[test]
 #[cfg(target_os = "linux")]
+fn test_sysroot_missing_cache_type() {
+    let test_root = TestSysCpu::new();
+    for cpu in 0..2 {
+        test_root.remove_file(&format!(
+            "sys/devices/system/cpu/cpu{cpu}/cache/index2/type"
+        ));
+    }
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert!(!stdout.contains("L2:"));
+    assert_field(stdout, "L3", "8 MiB (1 instances)");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_sysroot_invalid_cache_level() {
+    let test_root = TestSysCpu::new();
+    for cpu in 0..2 {
+        test_root.write_relative(
+            &format!("sys/devices/system/cpu/cpu{cpu}/cache/index2/level"),
+            "not-a-level\n",
+        );
+    }
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert!(!stdout.contains("L2:"));
+    assert_field(stdout, "L3", "8 MiB (1 instances)");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_sysroot_invalid_cache_size() {
+    let test_root = TestSysCpu::new();
+    for cpu in 0..2 {
+        test_root.write_relative(
+            &format!("sys/devices/system/cpu/cpu{cpu}/cache/index2/size"),
+            "not-a-size\n",
+        );
+    }
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert!(!stdout.contains("L2:"));
+    assert_field(stdout, "L3", "8 MiB (1 instances)");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
 fn test_sysroot_missing_topology() {
     let test_root = TestSysCpu::new();
     for cpu in 0..2 {
@@ -376,4 +429,63 @@ fn test_sysroot_invalid_cpu_list() {
         .fails()
         .code_is(1)
         .stderr_contains("Invalid CPU index value: abc");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_sysroot_empty_cpu_list() {
+    let test_root = TestSysCpu::new();
+    test_root.write_relative("sys/devices/system/cpu/online", "\n");
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "CPU(s)", "0");
+    assert!(!stdout.contains("Thread(s) per core"));
+    assert!(!stdout.contains("Core(s) per socket"));
+    assert!(!stdout.contains("Socket(s)"));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_sysroot_invalid_topology() {
+    let test_root = TestSysCpu::new();
+    for cpu in 0..2 {
+        test_root.write_relative(
+            &format!("sys/devices/system/cpu/cpu{cpu}/topology/physical_package_id"),
+            "not-a-package\n",
+        );
+        test_root.write_relative(
+            &format!("sys/devices/system/cpu/cpu{cpu}/topology/core_id"),
+            "not-a-core\n",
+        );
+    }
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "CPU(s)", "2");
+    assert_field(stdout, "Thread(s) per core", "1");
+    assert_field(stdout, "Core(s) per socket", "2");
+    assert_field(stdout, "Socket(s)", "1");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_sysroot_non_utf8_vulnerability_name() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let test_root = TestSysCpu::new();
+    let dir = test_root
+        .path()
+        .join("sys/devices/system/cpu/vulnerabilities");
+    let name = std::ffi::OsStr::from_bytes(b"bad_\xff");
+    std::fs::write(dir.join(name), "Not affected\n").unwrap();
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    // The non-UTF-8 entry is skipped, but the valid one is still reported.
+    assert!(stdout.contains("Fake vuln:"));
+    assert!(!stdout.contains('\u{fffd}'));
 }
