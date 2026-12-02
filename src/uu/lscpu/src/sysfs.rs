@@ -381,6 +381,80 @@ fn test_socket_count_with_unknown_package_id() {
 }
 
 #[test]
+fn test_core_count_same_id_in_different_packages() {
+    // core_id is only unique within a package, so two sockets reporting the
+    // same core_id are still two distinct cores.
+    let topology = CpuTopology {
+        cpus: vec![
+            Cpu {
+                _index: 0,
+                pkg_id: 0,
+                core_id: Some(0),
+                caches: vec![],
+            },
+            Cpu {
+                _index: 1,
+                pkg_id: 1,
+                core_id: Some(0),
+                caches: vec![],
+            },
+        ],
+    };
+    assert_eq!(topology.core_count(), 2);
+}
+
+#[test]
+fn test_core_count_same_package_deduplicates() {
+    // Two threads sharing a (package, core_id) pair belong to one core.
+    let topology = CpuTopology {
+        cpus: vec![
+            Cpu {
+                _index: 0,
+                pkg_id: 0,
+                core_id: Some(3),
+                caches: vec![],
+            },
+            Cpu {
+                _index: 1,
+                pkg_id: 0,
+                core_id: Some(3),
+                caches: vec![],
+            },
+        ],
+    };
+    assert_eq!(topology.core_count(), 1);
+}
+
+#[test]
+fn test_core_count_mixed_missing_core_id() {
+    // A CPU without a core_id is its own core, even if another CPU has the
+    // same numeric core_id.
+    let topology = CpuTopology {
+        cpus: vec![
+            Cpu {
+                _index: 0,
+                pkg_id: 0,
+                core_id: Some(0),
+                caches: vec![],
+            },
+            Cpu {
+                _index: 1,
+                pkg_id: 0,
+                core_id: None,
+                caches: vec![],
+            },
+            Cpu {
+                _index: 2,
+                pkg_id: 0,
+                core_id: Some(1),
+                caches: vec![],
+            },
+        ],
+    };
+    assert_eq!(topology.core_count(), 3);
+}
+
+#[test]
 fn test_vulnerability_name() {
     assert_eq!(vulnerability_name("spectre_v1"), "Spectre v1");
     assert_eq!(vulnerability_name("meltdown"), "Meltdown");
