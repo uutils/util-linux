@@ -14,7 +14,7 @@ const USAGE: &str = help_usage!("setsid.md");
 #[cfg(target_family = "unix")]
 mod unix {
     pub use std::ffi::{OsStr, OsString};
-    pub use std::os::unix::process::CommandExt;
+    pub use std::os::unix::process::{CommandExt, ExitStatusExt};
     pub use std::{io, process};
     pub use uucore::error::{FromIo, UIoError, UResult};
 
@@ -28,9 +28,6 @@ mod unix {
     pub fn report_failure_to_exec(error: io::Error, executable: &OsStr, set_error: bool) {
         let kind = error.kind();
 
-        // FIXME: POSIX wants certain exit statuses for specific errors, should
-        // these be handled by uucore::error? We should be able to just return
-        // the UError here.
         uucore::show_error!(
             "failed to execute {}: {}",
             executable.to_string_lossy(),
@@ -38,11 +35,13 @@ mod unix {
         );
 
         if set_error {
-            if kind == io::ErrorKind::NotFound {
-                uucore::error::set_exit_code(127);
-            } else if kind == io::ErrorKind::PermissionDenied {
-                uucore::error::set_exit_code(126);
-            }
+            // Match util-linux' errexec(): a missing program is reported as
+            // 127, every other exec failure as 126.
+            uucore::error::set_exit_code(if kind == io::ErrorKind::NotFound {
+                127
+            } else {
+                126
+            });
         }
     }
 
@@ -52,9 +51,13 @@ mod unix {
         // SAFETY: this is effectively a wrapper to the setsid syscall.
         let pid = unsafe { libc::setsid() };
 
-        // We fork if we are already a group leader, so an error
-        // here should be impossible.
-        assert_eq!(pid, process::id() as i32);
+        // We fork if we are already a group leader, so an error here should
+        // be impossible. Return it anyway: this runs in the child after
+        // fork(), where panicking is not safe.
+        if pid < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        debug_assert_eq!(pid, process::id() as i32);
 
         // On some platforms (i.e. aarch64 Linux) TIOCSCTTY is the same type as the second argument,
         // but on some it is u64, while the expected type is u32.
@@ -62,10 +65,9 @@ mod unix {
         // to the syscall.
         #[allow(clippy::useless_conversion)]
         if take_controlling_tty && unsafe { libc::ioctl(0, libc::TIOCSCTTY.into(), 1) } < 0 {
-            // This is unfortunate, but we are bound by the Result type pre_exec requires,
-            // as well as the limitations imposed by this being executed post-fork().
-            // Ideally we would return an io::Error of the Other kind so that we could handle
-            // everything at the same place, but that would require an allocation.
+            // Returning an error through pre_exec() would be reported by std
+            // as an exec failure, losing the "controlling terminal" context.
+            // Report the specific error and exit directly instead.
             uucore::show_error!(
                 "failed to set the controlling terminal: {}",
                 UIoError::from(io::Error::last_os_error())
@@ -97,7 +99,12 @@ mod unix {
 
         match child.wait() {
             Ok(status) => {
-                uucore::error::set_exit_code(status.code().unwrap());
+                if let Some(code) = status.code() {
+                    uucore::error::set_exit_code(code);
+                } else if let Some(signal) = status.signal() {
+                    uucore::show_error!("child {} did not exit normally", child.id());
+                    uucore::error::set_exit_code(128 + signal);
+                }
                 Ok(())
             }
             Err(error) => {
