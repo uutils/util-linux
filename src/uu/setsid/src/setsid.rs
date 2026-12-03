@@ -200,3 +200,47 @@ pub fn uu_app() -> Command {
                 .num_args(1..),
         )
 }
+
+#[cfg(all(test, target_family = "unix"))]
+mod tests {
+    use super::unix::prepare_child;
+    use std::env;
+    use std::process::{self, Command};
+
+    const CHILD_ENV: &str = "UU_SETSID_TEST_SETSID_FAILURE";
+    const TEST_NAME: &str = "tests::prepare_child_reports_setsid_failure";
+
+    // Calling setsid(2) from a process group leader fails with EPERM. The
+    // function runs in the child after fork(), so it must return an error
+    // instead of panicking/asserting.
+    #[test]
+    fn prepare_child_reports_setsid_failure() {
+        if env::var_os(CHILD_ENV).is_some() {
+            // Spawned by the parent branch below, so it is safe to change our
+            // own process group. Making ourselves a group leader forces
+            // setsid(2) to fail.
+            unsafe { libc::setpgid(0, 0) };
+            if unsafe { libc::getpgrp() } != process::id() as i32 {
+                process::exit(2);
+            }
+
+            match prepare_child(false) {
+                Ok(()) => process::exit(3),
+                Err(_) => process::exit(0),
+            }
+        }
+
+        // Run the child scenario in a fresh process: the test harness is
+        // multithreaded and forking it here would not be safe.
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", TEST_NAME, "--nocapture"])
+            .env(CHILD_ENV, "1")
+            .status()
+            .expect("failed to spawn the test binary");
+
+        assert!(
+            status.success(),
+            "prepare_child should report a setsid failure as an error, not panic (child status: {status})"
+        );
+    }
+}
