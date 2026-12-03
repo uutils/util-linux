@@ -109,8 +109,7 @@ mod unix {
             .arg("-f")
             .arg("/usr/bin/this-tool-does-not-exist-hopefully")
             .succeeds();
-        // no test for output, as it's a race whether the not found error gets printed
-        // quickly enough, potential flakyness
+        // Fork mode reports the exec failure but must still exit successfully.
     }
 
     #[test]
