@@ -501,8 +501,10 @@ fn create_table_rows(lsmem: &Lsmem, opts: &Options) -> Vec<TableRow> {
             MemoryState::Unknown => "?".to_string(),
         };
 
-        // Removable
-        row.removable = if blk.removable {
+        // Removable (util-linux leaves it empty for blocks that aren't online)
+        row.removable = if blk.state != MemoryState::Online {
+            String::new()
+        } else if blk.removable {
             "yes".to_string()
         } else {
             "no".to_string()
