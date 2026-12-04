@@ -493,11 +493,11 @@ fn create_table_rows(lsmem: &Lsmem, opts: &Options) -> Vec<TableRow> {
             utils::size_to_human_string(blk.count * lsmem.block_size)
         };
 
-        // State
+        // State (util-linux abbreviates going-offline, unlike the kernel)
         row.state = match blk.state {
             MemoryState::Online => MemoryState::Online.to_string(),
             MemoryState::Offline => MemoryState::Offline.to_string(),
-            MemoryState::GoingOffline => MemoryState::GoingOffline.to_string(),
+            MemoryState::GoingOffline => "on->off".to_string(),
             MemoryState::Unknown => "?".to_string(),
         };
 
