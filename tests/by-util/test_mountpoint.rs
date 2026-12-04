@@ -25,7 +25,6 @@ fn test_directory_is_not_a_mountpoint() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.mkdir("dir");
     ucmd.arg(at.plus_as_string("dir"))
-        .current_dir("/")
         .fails()
         .code_is(32)
         .stdout_is(format!(
@@ -81,7 +80,6 @@ fn test_quiet_not_a_mountpoint() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.mkdir("dir");
     ucmd.args(&["-q", &at.plus_as_string("dir")])
-        .current_dir("/")
         .fails()
         .code_is(32)
         .no_output();
