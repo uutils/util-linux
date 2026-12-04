@@ -100,6 +100,110 @@ fn test_invalid_arg() {
 }
 
 #[test]
+fn test_missing_sysmem() {
+    let sysroot = tempfile::tempdir().unwrap();
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: cannot open /sys/devices/system/memory: No such file or directory\n");
+}
+
+#[test]
+fn test_missing_and_invalid_block_size_bytes() {
+    let sysroot = tempfile::tempdir().unwrap();
+    let sysmem = sysroot
+        .path()
+        .join("sys")
+        .join("devices")
+        .join("system")
+        .join("memory");
+    std::fs::create_dir_all(&sysmem).unwrap();
+
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: This system does not support memory blocks\n");
+
+    write_file_content(&sysmem, "block_size_bytes", "not-hex\n");
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: failed to read memory block size\n");
+}
+
+#[test]
+fn test_empty_sysmem_and_non_numeric_memory_entries() {
+    let sysroot = tempfile::tempdir().unwrap();
+    let sysmem = sysroot
+        .path()
+        .join("sys")
+        .join("devices")
+        .join("system")
+        .join("memory");
+    write_file_content(&sysmem, "block_size_bytes", "8000000\n");
+    std::fs::create_dir(sysmem.join("memory")).unwrap();
+    std::fs::create_dir(sysmem.join("memory_foo")).unwrap();
+    std::fs::create_dir(sysmem.join("memory+1")).unwrap();
+
+    // No valid memory<N> entries means Failed to read, not a panic.
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_contains("Failed to read");
+
+    // Once a valid memory0 exists, the non-numeric entries are skipped.
+    let block0 = sysmem.join("memory0");
+    write_file_content(&block0, "state", "online\n");
+    write_file_content(&block0, "removable", "1\n");
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .args(&["-o", "BLOCK,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is("BLOCK  STATE\n    0 online\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_unreadable_block_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let test_root = TestSysMemory::new();
+    let block_dir = test_root.block_dir(40);
+    std::fs::set_permissions(&block_dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    // Skip if running as root where mode 000 is still readable.
+    let result = if std::fs::read_dir(&block_dir).is_err() {
+        Some(new_ucmd!().arg("-s").arg(test_root.sysroot.path()).run())
+    } else {
+        None
+    };
+
+    // Restore permissions before asserting so TempDir cleanup always succeeds.
+    std::fs::set_permissions(&block_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    if let Some(res) = result {
+        res.failure()
+            .code_is(1)
+            .no_stdout()
+            .stderr_is("lsmem: Failed to open memory40: Permission denied\n");
+    }
+}
+
+#[test]
 fn test_columns_json() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(
