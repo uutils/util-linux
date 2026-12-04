@@ -207,6 +207,51 @@ fn test_node_missing_for_some_blocks() {
 }
 
 #[test]
+fn test_node_entries_without_number() {
+    // Entries starting with "node" but not followed by only digits are skipped
+    // ("node+1" would otherwise parse as 1).
+    let test_root = TestSysMemory::new();
+    let block_dir = test_root.block_dir(40);
+    std::fs::remove_dir_all(block_dir.join("node0")).unwrap();
+    std::fs::create_dir(block_dir.join("node")).unwrap();
+    std::fs::create_dir(block_dir.join("nodex")).unwrap();
+    std::fs::create_dir(block_dir.join("node+1")).unwrap();
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK NODE\n",
+            "   0-6    0\n",
+            " 32-39    0\n",
+            "    40   -1\n",
+            "41-149    0\n",
+        ));
+}
+
+#[cfg(unix)]
+#[test]
+fn test_node_dangling_symlink() {
+    // In sysfs and util-linux --sysroot dumps, node<N> is often a dangling
+    // symlink (e.g. ../../node/node0) and must still be recognized.
+    let test_root = TestSysMemory::new();
+    for i in MEMORY_BLOCK_IDS {
+        let node = test_root.block_dir(i).join("node0");
+        std::fs::remove_dir_all(&node).unwrap();
+        std::os::unix::fs::symlink("../../node/node0", &node).unwrap();
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(" BLOCK NODE\n", "   0-6    0\n", "32-149    0\n",));
+}
+
+#[test]
 fn test_pairs() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(&test_root, "test_lsmem_pairs.expected", &["-P"]);
