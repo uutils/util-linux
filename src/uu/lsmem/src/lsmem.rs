@@ -8,8 +8,6 @@ mod utils;
 use clap::builder::{EnumValueParser, PossibleValue, PossibleValuesParser};
 use clap::{crate_version, Command, ValueEnum};
 use clap::{Arg, ArgAction};
-use serde::{Deserialize, Serialize};
-use std::borrow::Borrow;
 use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
@@ -41,21 +39,14 @@ const PATH_SUB_STATE: &str = "state";
 const PATH_SUB_VALID_ZONES: &str = "valid_zones";
 const PATH_SYS_MEMORY: &str = "/sys/devices/system/memory";
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Column {
-    #[serde(rename = "RANGE")]
     Range,
-    #[serde(rename = "SIZE")]
     Size,
-    #[serde(rename = "STATE")]
     State,
-    #[serde(rename = "REMOVABLE")]
     Removable,
-    #[serde(rename = "BLOCK")]
     Block,
-    #[serde(rename = "NODE")]
     Node,
-    #[serde(rename = "ZONES")]
     Zones,
 }
 
@@ -94,7 +85,7 @@ const SPLIT_COLUMNS: &[Column] = &[
 ];
 
 impl Column {
-    fn get_name(&self) -> &'static str {
+    fn get_name(self) -> &'static str {
         match self {
             Column::Range => "RANGE",
             Column::Size => "SIZE",
@@ -106,19 +97,19 @@ impl Column {
         }
     }
 
-    fn get_float_right(&self) -> bool {
-        self != &Column::Range
+    fn get_float_right(self) -> bool {
+        self != Column::Range
     }
 
-    fn get_width_hint(&self) -> usize {
-        if self == &Column::Size {
+    fn get_width_hint(self) -> usize {
+        if self == Column::Size {
             5
         } else {
             self.get_name().len()
         }
     }
 
-    fn get_help(&self) -> &'static str {
+    fn get_help(self) -> &'static str {
         match self {
             Column::Range => "start and end address of the memory range",
             Column::Size => "size of the memory range",
@@ -131,32 +122,33 @@ impl Column {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 enum ZoneId {
-    #[serde(rename = "DMA")]
     ZoneDma,
-    #[serde(rename = "DMA32")]
     ZoneDma32,
-    #[serde(rename = "Normal")]
     ZoneNormal,
-    #[serde(rename = "Highmem")]
     ZoneHighmem,
-    #[serde(rename = "Movable")]
     ZoneMovable,
-    #[serde(rename = "Device")]
     ZoneDevice,
-    #[serde(rename = "None")]
     ZoneNone,
-    #[serde(rename = "Unknown")]
     ZoneUnknown,
-    #[serde(rename = "MAX_NR_ZONES")]
     MaxNrZones,
 }
 
 impl core::fmt::Display for ZoneId {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        let value = serde_json::to_string(self).unwrap().replace("\"", "");
-        write!(f, "{value}")
+        let name = match self {
+            ZoneId::ZoneDma => "DMA",
+            ZoneId::ZoneDma32 => "DMA32",
+            ZoneId::ZoneNormal => "Normal",
+            ZoneId::ZoneHighmem => "Highmem",
+            ZoneId::ZoneMovable => "Movable",
+            ZoneId::ZoneDevice => "Device",
+            ZoneId::ZoneNone => "None",
+            ZoneId::ZoneUnknown => "Unknown",
+            ZoneId::MaxNrZones => "MAX_NR_ZONES",
+        };
+        f.write_str(name)
     }
 }
 
@@ -164,7 +156,7 @@ impl FromStr for ZoneId {
     type Err = ();
 
     fn from_str(input: &str) -> Result<ZoneId, Self::Err> {
-        match input.to_lowercase().as_str() {
+        match input.to_ascii_lowercase().as_str() {
             "dma" => Ok(ZoneId::ZoneDma),
             "dma32" => Ok(ZoneId::ZoneDma32),
             "normal" => Ok(ZoneId::ZoneNormal),
@@ -256,29 +248,27 @@ impl ValueEnum for Summary {
     }
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default)]
 struct TableRow {
     range: String,
     size: String,
     state: String,
     removable: String,
     block: String,
-    #[serde(skip_serializing)]
     node: String,
-    #[serde(skip_serializing)]
     zones: String,
 }
 
 impl TableRow {
-    fn get_value(&self, column: &Column) -> String {
+    fn get_value(&self, column: Column) -> &str {
         match column {
-            Column::Range => self.range.clone(),
-            Column::Size => self.size.clone(),
-            Column::State => self.state.clone(),
-            Column::Removable => self.removable.clone(),
-            Column::Block => self.block.clone(),
-            Column::Node => self.node.clone(),
-            Column::Zones => self.zones.clone(),
+            Column::Range => &self.range,
+            Column::Size => &self.size,
+            Column::State => &self.state,
+            Column::Removable => &self.removable,
+            Column::Block => &self.block,
+            Column::Node => &self.node,
+            Column::Zones => &self.zones,
         }
     }
 }
@@ -308,28 +298,12 @@ struct Options {
     want_table: bool,
 }
 
+#[derive(Default)]
 struct Lsmem {
-    ndirs: usize,
-    dirs: Vec<PathBuf>,
     blocks: Vec<MemoryBlock>,
-    nblocks: usize,
     block_size: u64,
     mem_online: u64,
     mem_offline: u64,
-}
-
-impl Lsmem {
-    fn new() -> Lsmem {
-        Lsmem {
-            ndirs: 0,
-            dirs: Vec::default(),
-            blocks: Vec::default(),
-            nblocks: 0,
-            block_size: 0,
-            mem_online: 0,
-            mem_offline: 0,
-        }
-    }
 }
 
 impl Options {
@@ -365,8 +339,8 @@ fn read_info(lsmem: &mut Lsmem, opts: &mut Options) {
         16,
     )
     .unwrap();
-    lsmem.dirs = get_block_paths(opts);
-    lsmem.dirs.sort_by(|a, b| {
+    let mut dirs = get_block_paths(opts);
+    dirs.sort_by(|a, b| {
         let filename_a = a.file_name().expect("Failed parsing memory block name");
         let filename_a = filename_a.to_str().unwrap();
         let filename_b = b.file_name().expect("Failed parsing memory block name");
@@ -379,8 +353,7 @@ fn read_info(lsmem: &mut Lsmem, opts: &mut Options) {
             .expect("Failed to parse memory block index");
         idx_a.cmp(&idx_b)
     });
-    lsmem.ndirs = lsmem.dirs.len();
-    for path in lsmem.dirs.iter() {
+    for path in &dirs {
         if memory_block_get_node(path).is_ok() {
             opts.have_nodes = true;
         }
@@ -396,19 +369,17 @@ fn read_info(lsmem: &mut Lsmem, opts: &mut Options) {
         }
     }
 
-    for i in 0..lsmem.ndirs {
-        let blk = memory_block_read_attrs(opts, &lsmem.dirs[i]);
+    for path in &dirs {
+        let blk = memory_block_read_attrs(opts, path);
         if blk.state == MemoryState::Online {
             lsmem.mem_online += lsmem.block_size;
         } else {
             lsmem.mem_offline += lsmem.block_size;
         }
-        if is_mergeable(lsmem, opts, &blk) {
-            lsmem.blocks[lsmem.nblocks - 1].count += 1;
-            continue;
+        match lsmem.blocks.last_mut() {
+            Some(curr) if is_mergeable(curr, opts, &blk) => curr.count += 1,
+            _ => lsmem.blocks.push(blk),
         }
-        lsmem.nblocks += 1;
-        lsmem.blocks.push(blk.clone());
     }
 }
 
@@ -425,12 +396,7 @@ fn get_block_paths(opts: &mut Options) -> Vec<PathBuf> {
     paths
 }
 
-fn is_mergeable(lsmem: &Lsmem, opts: &Options, blk: &MemoryBlock) -> bool {
-    if lsmem.nblocks == 0 {
-        return false;
-    }
-
-    let curr_block = &lsmem.blocks[lsmem.nblocks - 1];
+fn is_mergeable(curr_block: &MemoryBlock, opts: &Options, blk: &MemoryBlock) -> bool {
     if opts.all {
         return false;
     }
@@ -459,7 +425,7 @@ fn is_mergeable(lsmem: &Lsmem, opts: &Options, blk: &MemoryBlock) -> bool {
     true
 }
 
-fn memory_block_get_node(path: &PathBuf) -> Result<i32, <i32 as FromStr>::Err> {
+fn memory_block_get_node(path: &Path) -> Result<i32, <i32 as FromStr>::Err> {
     for entry in fs::read_dir(path).unwrap() {
         let entry = entry.unwrap();
         let path = entry.path();
@@ -471,19 +437,17 @@ fn memory_block_get_node(path: &PathBuf) -> Result<i32, <i32 as FromStr>::Err> {
     Ok(-1)
 }
 
-fn memory_block_read_attrs(opts: &Options, path: &PathBuf) -> MemoryBlock {
+fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
     let mut blk = MemoryBlock::new();
     blk.count = 1;
     blk.state = MemoryState::Unknown;
     let filename = path.file_name().unwrap().to_str().unwrap();
     blk.index = filename[PATH_NAME_MEMORY.len()..].parse().unwrap();
 
-    let mut removable_path = path.clone();
-    removable_path.push(PATH_SUB_REMOVABLE);
+    let removable_path = path.join(PATH_SUB_REMOVABLE);
     blk.removable = read_file_content::<i32>(&removable_path).is_ok();
 
-    let mut state_path = path.clone();
-    state_path.push(PATH_SUB_STATE);
+    let state_path = path.join(PATH_SUB_STATE);
     if let Ok(state_raw) = read_file_content::<String>(&state_path) {
         blk.state = MemoryState::from_str(&state_raw).unwrap();
     }
@@ -495,7 +459,7 @@ fn memory_block_read_attrs(opts: &Options, path: &PathBuf) -> MemoryBlock {
     blk.nr_zones = 0;
     if opts.have_zones {
         let vz_path = path.join(PATH_SUB_VALID_ZONES);
-        if let Ok(raw_content) = read_file_content::<String>(Path::new(&vz_path)) {
+        if let Ok(raw_content) = read_file_content::<String>(&vz_path) {
             let zone_toks = raw_content.split(' ').collect::<Vec<&str>>();
             for (i, zone_tok) in zone_toks
                 .iter()
@@ -514,10 +478,8 @@ fn memory_block_read_attrs(opts: &Options, path: &PathBuf) -> MemoryBlock {
 fn create_table_rows(lsmem: &Lsmem, opts: &Options) -> Vec<TableRow> {
     let mut table_rows = Vec::<TableRow>::new();
 
-    for i in 0..lsmem.nblocks {
+    for blk in &lsmem.blocks {
         let mut row = TableRow::default();
-
-        let blk = lsmem.blocks[i].borrow();
 
         // Range
         let start = blk.index * lsmem.block_size;
@@ -585,23 +547,14 @@ fn print_table(lsmem: &Lsmem, opts: &Options) {
 
     // Calculate minimum column widths based on the actual data
     for row in &table_rows {
-        for (i, column) in opts.columns.iter().enumerate() {
-            let width = match column {
-                Column::Range => row.range.len(),
-                Column::Size => row.size.len(),
-                Column::State => row.state.len(),
-                Column::Removable => row.removable.len(),
-                Column::Block => row.block.len(),
-                Column::Node => row.node.len(),
-                Column::Zones => row.zones.len(),
-            };
-            col_widths[i] = col_widths[i].max(width);
+        for (i, &column) in opts.columns.iter().enumerate() {
+            col_widths[i] = col_widths[i].max(row.get_value(column).len());
         }
     }
 
     if !opts.noheadings {
         let mut column_names = vec![];
-        for (i, column) in opts.columns.iter().enumerate() {
+        for (i, &column) in opts.columns.iter().enumerate() {
             let formatted = if column.get_float_right() {
                 format!("{:>width$}", column.get_name(), width = col_widths[i])
             } else {
@@ -614,7 +567,7 @@ fn print_table(lsmem: &Lsmem, opts: &Options) {
 
     for row in table_rows {
         let mut column_values = vec![];
-        for (i, column) in opts.columns.iter().enumerate() {
+        for (i, &column) in opts.columns.iter().enumerate() {
             let formatted = if column.get_float_right() {
                 format!("{:>width$}", row.get_value(column), width = col_widths[i])
             } else {
@@ -632,13 +585,13 @@ fn print_json(lsmem: &Lsmem, opts: &Options) {
 
     for row in table_rows {
         let mut record = serde_json::Map::new();
-        for column in &opts.columns {
+        for &column in &opts.columns {
             record.insert(
                 column.get_name().to_lowercase(),
-                if column == &Column::Size && opts.bytes {
+                if column == Column::Size && opts.bytes {
                     serde_json::Value::Number(row.get_value(column).parse().unwrap())
                 } else {
-                    serde_json::Value::String(row.get_value(column))
+                    serde_json::Value::String(row.get_value(column).to_owned())
                 },
             );
         }
@@ -661,7 +614,7 @@ fn print_pairs(lsmem: &Lsmem, opts: &Options) {
 
     for row in table_rows {
         let mut pairs = Vec::new();
-        for col in &opts.columns {
+        for &col in &opts.columns {
             pairs.push(format!("{}=\"{}\"", col.get_name(), row.get_value(col)));
         }
         println!("{}", pairs.join(" "));
@@ -675,8 +628,8 @@ fn print_raw(lsmem: &Lsmem, opts: &Options) {
         let column_names = opts
             .columns
             .iter()
-            .map(|col| col.get_name().to_string())
-            .collect::<Vec<String>>();
+            .map(|&col| col.get_name())
+            .collect::<Vec<_>>();
         println!("{}", column_names.join(" "));
     }
 
@@ -684,8 +637,8 @@ fn print_raw(lsmem: &Lsmem, opts: &Options) {
         let column_values = opts
             .columns
             .iter()
-            .map(|col| row.get_value(col).to_string())
-            .collect::<Vec<String>>();
+            .map(|&col| row.get_value(col))
+            .collect::<Vec<_>>();
         println!("{}", column_values.join(" "));
     }
 }
@@ -725,7 +678,7 @@ where
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let matches: clap::ArgMatches = uu_app().try_get_matches_from(args)?;
 
-    let mut lsmem = Lsmem::new();
+    let mut lsmem = Lsmem::default();
     let mut opts = Options::new();
     opts.all = matches.get_flag(options::ALL);
     opts.bytes = matches.get_flag(options::BYTES);
