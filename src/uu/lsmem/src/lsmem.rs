@@ -10,10 +10,13 @@ use clap::{crate_version, Command, ValueEnum};
 use clap::{Arg, ArgAction};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, BufRead, BufReader};
+use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::str::FromStr;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{
+    error::{UError, UIoError, UResult},
+    format_usage, help_about, help_usage,
+};
 
 const ABOUT: &str = help_about!("lsmem.md");
 const USAGE: &str = help_usage!("lsmem.md");
@@ -39,6 +42,29 @@ const PATH_SUB_REMOVABLE: &str = "removable";
 const PATH_SUB_STATE: &str = "state";
 const PATH_SUB_VALID_ZONES: &str = "valid_zones";
 const PATH_SYS_MEMORY: &str = "/sys/devices/system/memory";
+
+#[derive(Debug, thiserror::Error)]
+enum LsmemError {
+    #[error("cannot open {path}: {source}")]
+    CannotOpen {
+        path: &'static str,
+        source: UIoError,
+    },
+    #[error("This system does not support memory blocks")]
+    MemoryBlocksUnsupported,
+    #[error("failed to read memory block size")]
+    InvalidBlockSize,
+    #[error("failed to read memory block size: {0}")]
+    ReadBlockSize(#[source] UIoError),
+    #[error("Failed to read {}", .0.display())]
+    EmptyBlockDir(PathBuf),
+    #[error("Failed to read {}: {source}", path.display())]
+    ReadBlockDir { path: PathBuf, source: UIoError },
+    #[error("Failed to open {name}: {source}")]
+    OpenBlock { name: String, source: UIoError },
+}
+
+impl UError for LsmemError {}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Column {
@@ -331,31 +357,28 @@ impl Options {
     }
 }
 
-fn read_info(lsmem: &mut Lsmem, opts: &mut Options) {
-    let path_block_size = Path::new(&opts.sysmem).join(PATH_SUB_BLOCK_SIZE_BYTES);
-    lsmem.block_size = u64::from_str_radix(
-        &read_file_content::<String>(path_block_size.as_path())
-            .expect("Failed to read memory block size"),
-        16,
-    )
-    .unwrap();
-    let mut dirs = get_block_paths(opts);
-    dirs.sort_by(|a, b| {
-        let filename_a = a.file_name().expect("Failed parsing memory block name");
-        let filename_a = filename_a.to_str().unwrap();
-        let filename_b = b.file_name().expect("Failed parsing memory block name");
-        let filename_b = filename_b.to_str().unwrap();
-        let idx_a: u64 = filename_a[PATH_NAME_MEMORY.len()..]
-            .parse()
-            .expect("Failed to parse memory block index");
-        let idx_b: u64 = filename_b[PATH_NAME_MEMORY.len()..]
-            .parse()
-            .expect("Failed to parse memory block index");
-        idx_a.cmp(&idx_b)
-    });
-    for path in &dirs {
+fn read_info(lsmem: &mut Lsmem, opts: &mut Options) -> Result<(), LsmemError> {
+    let sysmem = Path::new(&opts.sysmem);
+    fs::metadata(sysmem).map_err(|err| LsmemError::CannotOpen {
+        path: PATH_SYS_MEMORY,
+        source: err.into(),
+    })?;
+
+    let path_block_size = sysmem.join(PATH_SUB_BLOCK_SIZE_BYTES);
+    let block_size_raw = match fs::read_to_string(&path_block_size) {
+        Ok(content) => content,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Err(LsmemError::MemoryBlocksUnsupported);
+        }
+        Err(err) => return Err(LsmemError::ReadBlockSize(err.into())),
+    };
+    lsmem.block_size =
+        u64::from_str_radix(block_size_raw.trim(), 16).map_err(|_| LsmemError::InvalidBlockSize)?;
+
+    let dirs = get_block_paths(sysmem)?;
+    for (_, path) in &dirs {
         // util-linux enables NODE if any block has a node<N> entry.
-        if !opts.have_nodes && memory_block_get_node(path) != -1 {
+        if !opts.have_nodes && memory_block_get_node(path)? != -1 {
             opts.have_nodes = true;
         }
         if !opts.have_zones && path.join(PATH_SUB_VALID_ZONES).exists() {
@@ -366,8 +389,8 @@ fn read_info(lsmem: &mut Lsmem, opts: &mut Options) {
         }
     }
 
-    for path in &dirs {
-        let blk = memory_block_read_attrs(opts, path);
+    for (index, path) in &dirs {
+        let blk = memory_block_read_attrs(opts, path, *index)?;
         if blk.state == MemoryState::Online {
             lsmem.mem_online += lsmem.block_size;
         } else {
@@ -378,19 +401,29 @@ fn read_info(lsmem: &mut Lsmem, opts: &mut Options) {
             _ => lsmem.blocks.push(blk),
         }
     }
+    Ok(())
 }
 
-fn get_block_paths(opts: &mut Options) -> Vec<PathBuf> {
-    let mut paths = Vec::<PathBuf>::new();
-    for entry in fs::read_dir(&opts.sysmem).unwrap() {
-        let entry = entry.unwrap();
-        let path = entry.path();
-        let filename = path.file_name().unwrap().to_str().unwrap();
-        if path.is_dir() && filename.starts_with(PATH_NAME_MEMORY) {
-            paths.push(path);
+/// Returns the `memory<N>` entries in `dir`, sorted by block index.
+fn get_block_paths(dir: &Path) -> Result<Vec<(u64, PathBuf)>, LsmemError> {
+    let read_err = |err: io::Error| LsmemError::ReadBlockDir {
+        path: dir.to_path_buf(),
+        source: err.into(),
+    };
+    let entries = fs::read_dir(dir).map_err(read_err)?;
+    let mut paths = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(read_err)?;
+        // Match util-linux's memory_block_filter: "memory" followed by digits only.
+        if let Some(index) = parse_prefixed_id(&entry.file_name(), PATH_NAME_MEMORY) {
+            paths.push((index, entry.path()));
         }
     }
-    paths
+    if paths.is_empty() {
+        return Err(LsmemError::EmptyBlockDir(dir.to_path_buf()));
+    }
+    paths.sort_by_key(|(index, _)| *index);
+    Ok(paths)
 }
 
 fn is_mergeable(curr_block: &MemoryBlock, opts: &Options, blk: &MemoryBlock) -> bool {
@@ -431,23 +464,37 @@ fn parse_prefixed_id<T: FromStr>(name: &OsStr, prefix: &str) -> Option<T> {
 }
 
 /// Returns the NUMA node of the memory block at `path`, or -1 if it has none.
-fn memory_block_get_node(path: &Path) -> i32 {
-    for entry in fs::read_dir(path).unwrap() {
-        let entry = entry.unwrap();
+fn memory_block_get_node(path: &Path) -> Result<i32, LsmemError> {
+    let entries = fs::read_dir(path).map_err(|err| LsmemError::OpenBlock {
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        source: err.into(),
+    })?;
+    for entry in entries {
+        // util-linux's readdir loop stops on error without failing.
+        let Ok(entry) = entry else {
+            break;
+        };
         // Match by name without stat() so dangling sysfs symlinks work.
         if let Some(node) = parse_prefixed_id(&entry.file_name(), PATH_NAME_NODE) {
-            return node;
+            return Ok(node);
         }
     }
-    -1
+    Ok(-1)
 }
 
-fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
+fn memory_block_read_attrs(
+    opts: &Options,
+    path: &Path,
+    index: u64,
+) -> Result<MemoryBlock, LsmemError> {
     let mut blk = MemoryBlock::new();
     blk.count = 1;
     blk.state = MemoryState::Unknown;
-    let filename = path.file_name().unwrap().to_str().unwrap();
-    blk.index = filename[PATH_NAME_MEMORY.len()..].parse().unwrap();
+    blk.index = index;
 
     // util-linux treats missing or unparsable removable files as non-removable.
     blk.removable = read_optional_i32(&path.join(PATH_SUB_REMOVABLE)) == Some(1);
@@ -460,7 +507,7 @@ fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
     }
 
     if opts.have_nodes {
-        blk.node = memory_block_get_node(path);
+        blk.node = memory_block_get_node(path)?;
     }
 
     blk.nr_zones = 0;
@@ -478,7 +525,7 @@ fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
             }
         }
     }
-    blk
+    Ok(blk)
 }
 
 fn create_table_rows(lsmem: &Lsmem, opts: &Options) -> Vec<TableRow> {
@@ -665,21 +712,6 @@ fn print_summary(lsmem: &Lsmem, opts: &Options) {
     }
 }
 
-fn read_file_content<T: core::str::FromStr>(path: &Path) -> io::Result<T>
-where
-    T::Err: std::fmt::Debug, // Required to unwrap the result of T::from_str
-{
-    let file = fs::File::open(path).expect("Failed to open file");
-    let mut reader = BufReader::new(file);
-    let mut content = String::new();
-    reader.read_line(&mut content).expect("Failed to read line");
-    content
-        .trim()
-        .to_string()
-        .parse()
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Failed to parse content"))
-}
-
 /// Reads an integer attribute, returning None if missing or unparsable.
 fn read_optional_i32(path: &Path) -> Option<i32> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
@@ -760,7 +792,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         );
     }
 
-    read_info(&mut lsmem, &mut opts);
+    read_info(&mut lsmem, &mut opts)?;
 
     if opts.want_table {
         if opts.json {
