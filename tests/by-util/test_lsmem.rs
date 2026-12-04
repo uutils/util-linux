@@ -333,6 +333,33 @@ fn test_split_zones() {
 }
 
 #[test]
+fn test_state_going_offline() {
+    // util-linux prints "on->off" rather than the kernel's "going-offline".
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(40, "state", Some("going-offline\n"));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK   STATE\n",
+            "   0-6  online\n",
+            " 32-39  online\n",
+            "    40 on->off\n",
+            "41-149  online\n",
+        ));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,STATE", "-P"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("BLOCK=\"40\" STATE=\"on->off\"\n");
+}
+
+#[test]
 fn test_summary_always() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(
