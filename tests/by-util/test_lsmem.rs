@@ -382,6 +382,35 @@ fn test_state_unrecognized() {
 }
 
 #[test]
+fn test_zones_unusual_valid_zones() {
+    // Missing or empty valid_zones means no zones, repeated spaces are skipped,
+    // and unrecognized zones show as "Unknown" without merging adjacent blocks.
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(35, "valid_zones", None);
+    test_root.set_block_attr(36, "valid_zones", Some(""));
+    test_root.set_block_attr(37, "valid_zones", Some("Normal  Movable\n"));
+    test_root.set_block_attr(38, "valid_zones", Some("Normal Bogus\n"));
+    test_root.set_block_attr(39, "valid_zones", Some("Normal Bogus\n"));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,ZONES,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK          ZONES  STATE\n",
+            "     0           None online\n",
+            "   1-6          DMA32 online\n",
+            " 32-34         Normal online\n",
+            " 35-36                online\n",
+            "    37 Normal/Movable online\n",
+            "    38 Normal/Unknown online\n",
+            "    39 Normal/Unknown online\n",
+            "40-149         Normal online\n",
+        ));
+}
+
+#[test]
 fn test_summary_always() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(

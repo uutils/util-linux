@@ -459,16 +459,15 @@ fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
 
     blk.nr_zones = 0;
     if opts.have_zones {
-        let vz_path = path.join(PATH_SUB_VALID_ZONES);
-        if let Ok(raw_content) = read_file_content::<String>(&vz_path) {
-            let zone_toks = raw_content.split(' ').collect::<Vec<&str>>();
-            for (i, zone_tok) in zone_toks
-                .iter()
-                .map(|tok| tok.to_lowercase())
-                .enumerate()
-                .take(std::cmp::min(zone_toks.len(), ZoneId::MaxNrZones as usize))
+        // Missing, unreadable, or empty valid_zones means no zones.
+        if let Some(zones) = read_optional_string(&path.join(PATH_SUB_VALID_ZONES)) {
+            // util-linux uses strtok(" "), which skips empty tokens between spaces.
+            for zone in zones
+                .split(' ')
+                .filter(|zone| !zone.is_empty())
+                .take(ZoneId::MaxNrZones as usize)
             {
-                blk.zones[i] = ZoneId::from_str(&zone_tok).unwrap();
+                blk.zones[blk.nr_zones] = ZoneId::from_str(zone).unwrap_or(ZoneId::ZoneUnknown);
                 blk.nr_zones += 1;
             }
         }
@@ -523,12 +522,10 @@ fn create_table_rows(lsmem: &Lsmem, opts: &Options) -> Vec<TableRow> {
             row.node = format!("{}", blk.node);
         }
 
-        // Zones
+        // Zones (including unrecognized ones, shown as "Unknown")
         if opts.have_zones {
-            row.zones = blk
-                .zones
+            row.zones = blk.zones[..blk.nr_zones]
                 .iter()
-                .filter(|zone| **zone != ZoneId::ZoneUnknown)
                 .map(|zone| zone.to_string())
                 .collect::<Vec<String>>()
                 .join("/");
