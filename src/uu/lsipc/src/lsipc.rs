@@ -27,7 +27,7 @@ use std::str::FromStr;
 
 use clap::builder::{EnumValueParser, PossibleValue};
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command, ValueEnum, crate_version, value_parser};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 #[cfg(target_os = "linux")]
 use crate::column::{ColumnInfo, OutputColumns};
@@ -61,8 +61,12 @@ mod options {
     pub const ISO: &str = "iso";
 }
 
-const ABOUT: &str = help_about!("lsipc.md");
-const USAGE: &str = help_usage!("lsipc.md");
+const ABOUT: &str = "show information on IPC facilities currently employed in the system.";
+const USAGE: &str = "\
+{} [-g|--global] [{-m|--shmems|-q|--queues|-s|--semaphores} [-c|--creator] [-t|--time]] [-e|--export|-J|--json|-l|--list|-n|--newline|-r|--raw] [-b|--bytes] [--noheadings] [--notruncate] [-o list|--output list] [-P|--numeric-perms] [--time-format type] [-y|--shell]
+{} {-i id|--id id} {-m|--shmems|-q|--queues|-s|--semaphores} [-e|--export|-J|--json|-l|--list|-n|--newline|-r|--raw] [-b|--bytes] [-c|--creator] [--noheadings] [--notruncate] [-o list|--output list] [-P|--numeric-perms] [-t|--time] [--time-format type] [-y|--shell]
+{} {-V|--version}
+{} {-h|--help}";
 
 pub fn uu_app() -> Command {
     Command::new(uucore::util_name())
