@@ -222,7 +222,7 @@ impl MemoryBlock {
             node: 0,
             nr_zones: 0,
             zones: [ZoneId::ZoneUnknown; ZoneId::MaxNrZones as usize],
-            removable: true,
+            removable: false,
         }
     }
 }
@@ -444,8 +444,8 @@ fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
     let filename = path.file_name().unwrap().to_str().unwrap();
     blk.index = filename[PATH_NAME_MEMORY.len()..].parse().unwrap();
 
-    let removable_path = path.join(PATH_SUB_REMOVABLE);
-    blk.removable = read_file_content::<i32>(&removable_path).is_ok();
+    // util-linux treats missing or unparsable removable files as non-removable.
+    blk.removable = read_optional_i32(&path.join(PATH_SUB_REMOVABLE)) == Some(1);
 
     let state_path = path.join(PATH_SUB_STATE);
     if let Ok(state_raw) = read_file_content::<String>(&state_path) {
@@ -672,6 +672,11 @@ where
         .to_string()
         .parse()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Failed to parse content"))
+}
+
+/// Reads an integer attribute, returning None if missing or unparsable.
+fn read_optional_i32(path: &Path) -> Option<i32> {
+    fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
 #[uucore::main]

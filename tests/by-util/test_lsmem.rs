@@ -3,7 +3,7 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use uutests::new_ucmd;
 
 fn write_file_content(dir: &Path, name: &str, content: &str) {
@@ -59,6 +59,27 @@ impl TestSysMemory {
         }
 
         TestSysMemory { sysroot }
+    }
+
+    /// Returns the directory of memory block `block`.
+    fn block_dir(&self, block: usize) -> PathBuf {
+        self.sysroot
+            .path()
+            .join("sys")
+            .join("devices")
+            .join("system")
+            .join("memory")
+            .join(format!("memory{block}"))
+    }
+
+    /// Writes the attribute file `name` of memory block `block`, or removes it
+    /// if `content` is `None`.
+    fn set_block_attr(&self, block: usize, name: &str, content: Option<&str>) {
+        let block_dir = self.block_dir(block);
+        match content {
+            Some(content) => write_file_content(&block_dir, name, content),
+            None => std::fs::remove_file(block_dir.join(name)).unwrap(),
+        }
     }
 }
 
@@ -200,6 +221,29 @@ fn test_raw_noheadings() {
         "test_lsmem_raw_noheadings.expected",
         &["-r", "-n"],
     );
+}
+
+#[test]
+fn test_removable_value() {
+    // Only "1" means removable; "0" and a missing file mean not removable.
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(0, "removable", None);
+    for i in 32..=40 {
+        test_root.set_block_attr(i, "removable", Some("0\n"));
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,REMOVABLE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK REMOVABLE\n",
+            "     0        no\n",
+            "   1-6       yes\n",
+            " 32-40        no\n",
+            "41-149       yes\n",
+        ));
 }
 
 #[test]
