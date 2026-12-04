@@ -3,7 +3,7 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use uutests::new_ucmd;
 
 fn write_file_content(dir: &Path, name: &str, content: &str) {
@@ -60,6 +60,27 @@ impl TestSysMemory {
 
         TestSysMemory { sysroot }
     }
+
+    /// Returns the directory of memory block `block`.
+    fn block_dir(&self, block: usize) -> PathBuf {
+        self.sysroot
+            .path()
+            .join("sys")
+            .join("devices")
+            .join("system")
+            .join("memory")
+            .join(format!("memory{block}"))
+    }
+
+    /// Writes the attribute file `name` of memory block `block`, or removes it
+    /// if `content` is `None`.
+    fn set_block_attr(&self, block: usize, name: &str, content: Option<&str>) {
+        let block_dir = self.block_dir(block);
+        match content {
+            Some(content) => write_file_content(&block_dir, name, content),
+            None => std::fs::remove_file(block_dir.join(name)).unwrap(),
+        }
+    }
 }
 
 fn sysroot_test_with_args(test_root: &TestSysMemory, expected_output: &str, args: &[&str]) {
@@ -76,6 +97,110 @@ fn sysroot_test_with_args(test_root: &TestSysMemory, expected_output: &str, args
 #[test]
 fn test_invalid_arg() {
     new_ucmd!().arg("--definitely-invalid").fails().code_is(1);
+}
+
+#[test]
+fn test_missing_sysmem() {
+    let sysroot = tempfile::tempdir().unwrap();
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: cannot open /sys/devices/system/memory: No such file or directory\n");
+}
+
+#[test]
+fn test_missing_and_invalid_block_size_bytes() {
+    let sysroot = tempfile::tempdir().unwrap();
+    let sysmem = sysroot
+        .path()
+        .join("sys")
+        .join("devices")
+        .join("system")
+        .join("memory");
+    std::fs::create_dir_all(&sysmem).unwrap();
+
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: This system does not support memory blocks\n");
+
+    write_file_content(&sysmem, "block_size_bytes", "not-hex\n");
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: failed to read memory block size\n");
+}
+
+#[test]
+fn test_empty_sysmem_and_non_numeric_memory_entries() {
+    let sysroot = tempfile::tempdir().unwrap();
+    let sysmem = sysroot
+        .path()
+        .join("sys")
+        .join("devices")
+        .join("system")
+        .join("memory");
+    write_file_content(&sysmem, "block_size_bytes", "8000000\n");
+    std::fs::create_dir(sysmem.join("memory")).unwrap();
+    std::fs::create_dir(sysmem.join("memory_foo")).unwrap();
+    std::fs::create_dir(sysmem.join("memory+1")).unwrap();
+
+    // No valid memory<N> entries means Failed to read, not a panic.
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_contains("Failed to read");
+
+    // Once a valid memory0 exists, the non-numeric entries are skipped.
+    let block0 = sysmem.join("memory0");
+    write_file_content(&block0, "state", "online\n");
+    write_file_content(&block0, "removable", "1\n");
+    new_ucmd!()
+        .arg("-s")
+        .arg(sysroot.path())
+        .args(&["-o", "BLOCK,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is("BLOCK  STATE\n    0 online\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_unreadable_block_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let test_root = TestSysMemory::new();
+    let block_dir = test_root.block_dir(40);
+    std::fs::set_permissions(&block_dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    // Skip if running as root where mode 000 is still readable.
+    let result = if std::fs::read_dir(&block_dir).is_err() {
+        Some(new_ucmd!().arg("-s").arg(test_root.sysroot.path()).run())
+    } else {
+        None
+    };
+
+    // Restore permissions before asserting so TempDir cleanup always succeeds.
+    std::fs::set_permissions(&block_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    if let Some(res) = result {
+        res.failure()
+            .code_is(1)
+            .no_stdout()
+            .stderr_is("lsmem: Failed to open memory40: Permission denied\n");
+    }
 }
 
 #[test]
@@ -147,6 +272,90 @@ fn test_json_noheadings() {
 }
 
 #[test]
+fn test_node_missing() {
+    // Without any node entry, NODE is empty.
+    let test_root = TestSysMemory::new();
+    for i in MEMORY_BLOCK_IDS {
+        std::fs::remove_dir_all(test_root.block_dir(i).join("node0")).unwrap();
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "-P"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "BLOCK=\"0-6\" NODE=\"\"\n",
+            "BLOCK=\"32-149\" NODE=\"\"\n",
+        ));
+}
+
+#[test]
+fn test_node_missing_for_some_blocks() {
+    // If any block has a node, blocks without one are shown with node -1.
+    let test_root = TestSysMemory::new();
+    std::fs::remove_dir_all(test_root.block_dir(40).join("node0")).unwrap();
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK NODE\n",
+            "   0-6    0\n",
+            " 32-39    0\n",
+            "    40   -1\n",
+            "41-149    0\n",
+        ));
+}
+
+#[test]
+fn test_node_entries_without_number() {
+    // Entries starting with "node" but not followed by only digits are skipped
+    // ("node+1" would otherwise parse as 1).
+    let test_root = TestSysMemory::new();
+    let block_dir = test_root.block_dir(40);
+    std::fs::remove_dir_all(block_dir.join("node0")).unwrap();
+    std::fs::create_dir(block_dir.join("node")).unwrap();
+    std::fs::create_dir(block_dir.join("nodex")).unwrap();
+    std::fs::create_dir(block_dir.join("node+1")).unwrap();
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK NODE\n",
+            "   0-6    0\n",
+            " 32-39    0\n",
+            "    40   -1\n",
+            "41-149    0\n",
+        ));
+}
+
+#[cfg(unix)]
+#[test]
+fn test_node_dangling_symlink() {
+    // In sysfs and util-linux --sysroot dumps, node<N> is often a dangling
+    // symlink (e.g. ../../node/node0) and must still be recognized.
+    let test_root = TestSysMemory::new();
+    for i in MEMORY_BLOCK_IDS {
+        let node = test_root.block_dir(i).join("node0");
+        std::fs::remove_dir_all(&node).unwrap();
+        std::os::unix::fs::symlink("../../node/node0", &node).unwrap();
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(" BLOCK NODE\n", "   0-6    0\n", "32-149    0\n",));
+}
+
+#[test]
 fn test_pairs() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(&test_root, "test_lsmem_pairs.expected", &["-P"]);
@@ -203,6 +412,64 @@ fn test_raw_noheadings() {
 }
 
 #[test]
+fn test_removable_value() {
+    // Only "1" means removable; "0" and a missing file mean not removable.
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(0, "removable", None);
+    for i in 32..=40 {
+        test_root.set_block_attr(i, "removable", Some("0\n"));
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,REMOVABLE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK REMOVABLE\n",
+            "     0        no\n",
+            "   1-6       yes\n",
+            " 32-40        no\n",
+            "41-149       yes\n",
+        ));
+}
+
+#[test]
+fn test_removable_offline() {
+    // REMOVABLE is only shown for online blocks.
+    let test_root = TestSysMemory::new();
+    for i in 32..=40 {
+        test_root.set_block_attr(i, "state", Some("offline\n"));
+    }
+    let args = ["-o", "BLOCK,REMOVABLE,STATE"];
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&args)
+        .arg("--summary=never")
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK REMOVABLE   STATE\n",
+            "   0-6       yes  online\n",
+            " 32-40           offline\n",
+            "41-149       yes  online\n",
+        ));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&args)
+        .arg("-P")
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "BLOCK=\"0-6\" REMOVABLE=\"yes\" STATE=\"online\"\n",
+            "BLOCK=\"32-40\" REMOVABLE=\"\" STATE=\"offline\"\n",
+            "BLOCK=\"41-149\" REMOVABLE=\"yes\" STATE=\"online\"\n",
+        ));
+}
+
+#[test]
 fn test_split_node() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(
@@ -251,6 +518,84 @@ fn test_split_zones() {
         "test_lsmem_split_zones.expected",
         &["-S", "zones"],
     );
+}
+
+#[test]
+fn test_state_going_offline() {
+    // util-linux prints "on->off" rather than the kernel's "going-offline".
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(40, "state", Some("going-offline\n"));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK   STATE\n",
+            "   0-6  online\n",
+            " 32-39  online\n",
+            "    40 on->off\n",
+            "41-149  online\n",
+        ));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,STATE", "-P"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("BLOCK=\"40\" STATE=\"on->off\"\n");
+}
+
+#[test]
+fn test_state_unrecognized() {
+    // A missing, empty, or unrecognized state file means unknown state ("?").
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(32, "state", None);
+    test_root.set_block_attr(33, "state", Some("bogus\n"));
+    test_root.set_block_attr(34, "state", Some(""));
+    test_root.set_block_attr(35, "state", Some("unknown\n"));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK  STATE\n",
+            "   0-6 online\n",
+            " 32-35      ?\n",
+            "36-149 online\n",
+        ));
+}
+
+#[test]
+fn test_zones_unusual_valid_zones() {
+    // Missing or empty valid_zones means no zones, repeated spaces are skipped,
+    // and unrecognized zones show as "Unknown" without merging adjacent blocks.
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(35, "valid_zones", None);
+    test_root.set_block_attr(36, "valid_zones", Some(""));
+    test_root.set_block_attr(37, "valid_zones", Some("Normal  Movable\n"));
+    test_root.set_block_attr(38, "valid_zones", Some("Normal Bogus\n"));
+    test_root.set_block_attr(39, "valid_zones", Some("Normal Bogus\n"));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,ZONES,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK          ZONES  STATE\n",
+            "     0           None online\n",
+            "   1-6          DMA32 online\n",
+            " 32-34         Normal online\n",
+            " 35-36                online\n",
+            "    37 Normal/Movable online\n",
+            "    38 Normal/Unknown online\n",
+            "    39 Normal/Unknown online\n",
+            "40-149         Normal online\n",
+        ));
 }
 
 #[test]
