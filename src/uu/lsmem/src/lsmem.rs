@@ -8,6 +8,7 @@ mod utils;
 use clap::builder::{EnumValueParser, PossibleValue, PossibleValuesParser};
 use clap::{crate_version, Command, ValueEnum};
 use clap::{Arg, ArgAction};
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
@@ -354,7 +355,7 @@ fn read_info(lsmem: &mut Lsmem, opts: &mut Options) {
     });
     for path in &dirs {
         // util-linux enables NODE if any block has a node<N> entry.
-        if !opts.have_nodes && matches!(memory_block_get_node(path), Ok(node) if node != -1) {
+        if !opts.have_nodes && memory_block_get_node(path) != -1 {
             opts.have_nodes = true;
         }
         if !opts.have_zones && path.join(PATH_SUB_VALID_ZONES).exists() {
@@ -421,16 +422,24 @@ fn is_mergeable(curr_block: &MemoryBlock, opts: &Options, blk: &MemoryBlock) -> 
     true
 }
 
-fn memory_block_get_node(path: &Path) -> Result<i32, <i32 as FromStr>::Err> {
+/// Parses `<prefix><digits>` with non-empty ASCII digits (rejecting signs).
+fn parse_prefixed_id<T: FromStr>(name: &OsStr, prefix: &str) -> Option<T> {
+    let suffix = name.to_str()?.strip_prefix(prefix)?;
+    (!suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| suffix.parse().ok())
+        .flatten()
+}
+
+/// Returns the NUMA node of the memory block at `path`, or -1 if it has none.
+fn memory_block_get_node(path: &Path) -> i32 {
     for entry in fs::read_dir(path).unwrap() {
         let entry = entry.unwrap();
-        let path = entry.path();
-        let filename = path.file_name().unwrap().to_str().unwrap();
-        if path.is_dir() && filename.starts_with(PATH_NAME_NODE) {
-            return filename[PATH_NAME_NODE.len()..].parse();
+        // Match by name without stat() so dangling sysfs symlinks work.
+        if let Some(node) = parse_prefixed_id(&entry.file_name(), PATH_NAME_NODE) {
+            return node;
         }
     }
-    Ok(-1)
+    -1
 }
 
 fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
@@ -451,7 +460,7 @@ fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
     }
 
     if opts.have_nodes {
-        blk.node = memory_block_get_node(path).unwrap();
+        blk.node = memory_block_get_node(path);
     }
 
     blk.nr_zones = 0;
