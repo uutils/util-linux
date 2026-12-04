@@ -353,16 +353,13 @@ fn read_info(lsmem: &mut Lsmem, opts: &mut Options) {
         idx_a.cmp(&idx_b)
     });
     for path in &dirs {
-        if memory_block_get_node(path).is_ok() {
+        // util-linux enables NODE if any block has a node<N> entry.
+        if !opts.have_nodes && matches!(memory_block_get_node(path), Ok(node) if node != -1) {
             opts.have_nodes = true;
         }
-
-        let mut p = path.clone();
-        p.push(PATH_SUB_VALID_ZONES);
-        if fs::read(&p).is_ok() {
+        if !opts.have_zones && path.join(PATH_SUB_VALID_ZONES).exists() {
             opts.have_zones = true;
         }
-
         if opts.have_nodes && opts.have_zones {
             break;
         }
