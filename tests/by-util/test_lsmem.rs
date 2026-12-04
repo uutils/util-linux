@@ -168,6 +168,45 @@ fn test_json_noheadings() {
 }
 
 #[test]
+fn test_node_missing() {
+    // Without any node entry, NODE is empty.
+    let test_root = TestSysMemory::new();
+    for i in MEMORY_BLOCK_IDS {
+        std::fs::remove_dir_all(test_root.block_dir(i).join("node0")).unwrap();
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "-P"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "BLOCK=\"0-6\" NODE=\"\"\n",
+            "BLOCK=\"32-149\" NODE=\"\"\n",
+        ));
+}
+
+#[test]
+fn test_node_missing_for_some_blocks() {
+    // If any block has a node, blocks without one are shown with node -1.
+    let test_root = TestSysMemory::new();
+    std::fs::remove_dir_all(test_root.block_dir(40).join("node0")).unwrap();
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK NODE\n",
+            "   0-6    0\n",
+            " 32-39    0\n",
+            "    40   -1\n",
+            "41-149    0\n",
+        ));
+}
+
+#[test]
 fn test_pairs() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(&test_root, "test_lsmem_pairs.expected", &["-P"]);
