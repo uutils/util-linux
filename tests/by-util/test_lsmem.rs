@@ -247,6 +247,41 @@ fn test_removable_value() {
 }
 
 #[test]
+fn test_removable_offline() {
+    // REMOVABLE is only shown for online blocks.
+    let test_root = TestSysMemory::new();
+    for i in 32..=40 {
+        test_root.set_block_attr(i, "state", Some("offline\n"));
+    }
+    let args = ["-o", "BLOCK,REMOVABLE,STATE"];
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&args)
+        .arg("--summary=never")
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK REMOVABLE   STATE\n",
+            "   0-6       yes  online\n",
+            " 32-40           offline\n",
+            "41-149       yes  online\n",
+        ));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&args)
+        .arg("-P")
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "BLOCK=\"0-6\" REMOVABLE=\"yes\" STATE=\"online\"\n",
+            "BLOCK=\"32-40\" REMOVABLE=\"\" STATE=\"offline\"\n",
+            "BLOCK=\"41-149\" REMOVABLE=\"yes\" STATE=\"online\"\n",
+        ));
+}
+
+#[test]
 fn test_split_node() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(
