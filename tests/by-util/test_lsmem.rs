@@ -360,6 +360,28 @@ fn test_state_going_offline() {
 }
 
 #[test]
+fn test_state_unrecognized() {
+    // A missing, empty, or unrecognized state file means unknown state ("?").
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(32, "state", None);
+    test_root.set_block_attr(33, "state", Some("bogus\n"));
+    test_root.set_block_attr(34, "state", Some(""));
+    test_root.set_block_attr(35, "state", Some("unknown\n"));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK  STATE\n",
+            "   0-6 online\n",
+            " 32-35      ?\n",
+            "36-149 online\n",
+        ));
+}
+
+#[test]
 fn test_summary_always() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(

@@ -196,7 +196,6 @@ impl FromStr for MemoryState {
             "online" => Ok(MemoryState::Online),
             "offline" => Ok(MemoryState::Offline),
             "going-offline" => Ok(MemoryState::GoingOffline),
-            "unknown" => Ok(MemoryState::Unknown),
             _ => Err(()),
         }
     }
@@ -447,9 +446,11 @@ fn memory_block_read_attrs(opts: &Options, path: &Path) -> MemoryBlock {
     // util-linux treats missing or unparsable removable files as non-removable.
     blk.removable = read_optional_i32(&path.join(PATH_SUB_REMOVABLE)) == Some(1);
 
-    let state_path = path.join(PATH_SUB_STATE);
-    if let Ok(state_raw) = read_file_content::<String>(&state_path) {
-        blk.state = MemoryState::from_str(&state_raw).unwrap();
+    // Keep the default state if the state file is missing or unrecognized.
+    if let Some(state) = read_optional_string(&path.join(PATH_SUB_STATE))
+        .and_then(|state| MemoryState::from_str(&state).ok())
+    {
+        blk.state = state;
     }
 
     if opts.have_nodes {
@@ -679,6 +680,11 @@ where
 /// Reads an integer attribute, returning None if missing or unparsable.
 fn read_optional_i32(path: &Path) -> Option<i32> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+/// Reads a trimmed string attribute, returning None if missing or unreadable.
+fn read_optional_string(path: &Path) -> Option<String> {
+    Some(fs::read_to_string(path).ok()?.trim().to_string())
 }
 
 #[uucore::main]
