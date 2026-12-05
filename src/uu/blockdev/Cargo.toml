@@ -14,4 +14,5 @@ path = "src/main.rs"
 [dependencies]
 clap = { workspace = true }
 linux-raw-sys = { workspace = true }
+uucore_procs = { workspace = true }
 uucore = { workspace = true }

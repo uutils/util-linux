@@ -10,9 +10,10 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use clap::{crate_version, Arg, ArgAction, Command};
 use uucore::{
     error::{set_exit_code, UResult, USimpleError},
-    format_usage, help_about, help_usage,
+    format_usage,
     parser::parse_size,
 };
+use uucore_procs::{help_about, help_usage};
 
 struct ChainedFileReader {
     file_paths: Vec<String>,

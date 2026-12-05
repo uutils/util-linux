@@ -6,7 +6,8 @@
 use chrono::{Datelike, Local, NaiveDate, Weekday};
 use clap::{crate_version, value_parser, Arg, ArgAction, ArgMatches, Command};
 use std::io::IsTerminal;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
+use uucore_procs::{help_about, help_usage};
 
 const ABOUT: &str = help_about!("cal.md");
 const USAGE: &str = help_usage!("cal.md");

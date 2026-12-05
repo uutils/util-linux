@@ -20,8 +20,9 @@ use clap::{crate_version, Arg, ArgAction, ArgGroup, Command};
 use nix::ifaddrs::getifaddrs;
 use uucore::{
     error::{UResult, USimpleError},
-    format_usage, help_about, help_usage,
+    format_usage,
 };
+use uucore_procs::{help_about, help_usage};
 use uuid::Uuid;
 
 const ABOUT: &str = help_about!("uuidgen.md");

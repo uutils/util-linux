@@ -5,7 +5,8 @@
 
 use clap::{crate_version, Arg, ArgAction, Command};
 use std::fs;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
+use uucore_procs::{help_about, help_usage};
 
 const ABOUT: &str = help_about!("nologin.md");
 const USAGE: &str = help_usage!("nologin.md");

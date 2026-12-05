@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { workspace = true }
+uucore_procs = { workspace = true }
 uucore = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
