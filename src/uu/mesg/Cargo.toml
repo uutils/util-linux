@@ -13,4 +13,5 @@ path = "src/main.rs"
 [dependencies]
 clap = { workspace = true }
 nix = { workspace = true, features = ["fs"] }
+uucore_procs = { workspace = true }
 uucore = { workspace = true }

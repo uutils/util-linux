@@ -8,7 +8,8 @@ use clap::{crate_version, Arg, ArgAction, ArgGroup, Command};
 use std::{fs::File, io, os::fd::AsRawFd};
 #[cfg(target_os = "linux")]
 use uucore::{error::UIoError, libc};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
+use uucore_procs::{help_about, help_usage};
 
 const ABOUT: &str = help_about!("fsfreeze.md");
 const USAGE: &str = help_usage!("fsfreeze.md");

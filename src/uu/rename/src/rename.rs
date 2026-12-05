@@ -11,7 +11,8 @@ use std::path::Path;
 use clap::builder::ValueParser;
 use clap::{crate_version, Arg, ArgAction, ArgMatches, Command};
 use uucore::error::{set_exit_code, UResult};
-use uucore::{format_usage, help_about, help_usage};
+use uucore::format_usage;
+use uucore_procs::{help_about, help_usage};
 
 mod encoding;
 mod errors;

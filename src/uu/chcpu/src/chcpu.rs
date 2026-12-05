@@ -16,7 +16,8 @@ use std::{fmt, str};
 use clap::builder::{EnumValueParser, PossibleValue};
 use clap::{Arg, ArgAction, ArgGroup, Command, ValueEnum, crate_version};
 use rangemap::RangeInclusiveSet;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
+use uucore_procs::{help_about, help_usage};
 
 use crate::errors::ChCpuError;
 
