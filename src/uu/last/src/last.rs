@@ -22,9 +22,7 @@ mod options {
 }
 
 const ABOUT: &str = "Show a listing of last logged in users.";
-const USAGE: &str = "\
-{}
-{} [options] [<username>...] [<tty>...]";
+const USAGE: &str = "{} [options] [<username>...] [<tty>...]";
 
 #[uucore::main]
 use platform::uumain;
