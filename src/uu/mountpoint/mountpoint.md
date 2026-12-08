@@ -2,7 +2,6 @@
 
 ```
 mountpoint [-d|-q] directory|file
-
 mountpoint -x device
 ```
 
