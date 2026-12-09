@@ -68,14 +68,20 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         } else {
             input_name = file_path;
             let open_result = File::open(file_path);
-            if let Err(err) = open_result {
-                eprintln!("mcookie: cannot open {file_path}: {err}");
-                continue;
-            }
-
-            let f = open_result.unwrap();
+            let f = match open_result {
+                Ok(f) => f,
+                Err(err) => {
+                    // Without the " (os error N)" suffix Rust adds.
+                    let err = err.to_string();
+                    let reason = err.split(" (os error").next().unwrap_or(&err);
+                    eprintln!("mcookie: cannot open {file_path}: {reason}");
+                    continue;
+                }
+            };
+            // A seed that cannot be read, such as a directory, counts for
+            // whatever was read before the failure, like util-linux.
             let mut limited_reader = f.take(max_size);
-            limited_reader.read_to_end(&mut buffer)?;
+            let _ = limited_reader.read_to_end(&mut buffer);
         }
 
         if verbose {
@@ -92,7 +98,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     hasher.update(rand_bytes);
 
     if verbose {
-        eprintln!("Got {RANDOM_BYTES} bytes from randomness source");
+        eprintln!("Got {RANDOM_BYTES} bytes from getrandom() function");
     }
 
     let result = hasher.finalize();
@@ -134,6 +140,14 @@ pub fn uu_app() -> Command {
                 .short('v')
                 .long("verbose")
                 .action(ArgAction::SetTrue)
+                .overrides_with(options::VERBOSE)
                 .help("explain what is being done"),
+        )
+        // util-linux accepts and ignores operands.
+        .arg(
+            Arg::new("operands")
+                .num_args(0..)
+                .hide(true)
+                .action(ArgAction::Append),
         )
 }
