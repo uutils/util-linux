@@ -85,6 +85,8 @@ struct Lsns {
     processes: Vec<Process>,
     namespaces: Vec<Namespace>,
     noheadings: bool,
+    raw: bool,
+    json: bool,
     persistent: bool,
     namespace_type: Option<NamespaceType>,
     task: Option<i32>,
@@ -112,6 +114,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         processes: Vec::new(),
         namespaces: Vec::new(),
         noheadings: matches.get_flag("noheadings"),
+        raw: matches.get_flag("raw"),
+        json: matches.get_flag("json"),
         persistent: matches.get_flag("persistent"),
         namespace_type,
         task,
@@ -138,6 +142,29 @@ pub fn uu_app() -> Command {
                 .long("noheadings")
                 .action(ArgAction::SetTrue)
                 .help("don't print headings"),
+        )
+        .arg(
+            Arg::new("json")
+                .short('J')
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("raw")
+                .help("use JSON output format"),
+        )
+        .arg(
+            Arg::new("list")
+                .short('l')
+                .long("list")
+                .action(ArgAction::SetTrue)
+                .help("use list format output"),
+        )
+        .arg(
+            Arg::new("raw")
+                .short('r')
+                .long("raw")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("json")
+                .help("use the raw output format"),
         )
         .arg(
             Arg::new("persistent")
@@ -559,23 +586,29 @@ impl TryFrom<&str> for NamespaceType {
 }
 
 #[cfg(target_os = "linux")]
-fn get_table_with_columns() -> Result<Table, LsnsError> {
-    use smartcols_sys::{SCOLS_FL_RIGHT, SCOLS_FL_TRUNC};
+fn get_table_with_columns(json: bool) -> Result<Table, LsnsError> {
+    use smartcols_sys::{SCOLS_FL_RIGHT, SCOLS_FL_TRUNC, SCOLS_JSON_NUMBER};
 
     let mut table = Table::new()?;
 
     // NS: width_hint=10, right-aligned
-    table.new_column(c"NS", 10.0, SCOLS_FL_RIGHT)?;
+    let mut ns = table.new_column(c"NS", 10.0, SCOLS_FL_RIGHT)?;
     // TYPE: width_hint=5, left-aligned
     table.new_column(c"TYPE", 5.0, 0)?;
     // NPROCS: width_hint=5, right-aligned
-    table.new_column(c"NPROCS", 5.0, SCOLS_FL_RIGHT)?;
+    let mut nprocs = table.new_column(c"NPROCS", 5.0, SCOLS_FL_RIGHT)?;
     // PID: width_hint=5, right-aligned
-    table.new_column(c"PID", 5.0, SCOLS_FL_RIGHT)?;
+    let mut pid = table.new_column(c"PID", 5.0, SCOLS_FL_RIGHT)?;
     // USER: width_hint=0 (auto-size), left-aligned
     table.new_column(c"USER", 0.0, 0)?;
     // COMMAND: width_hint=0 (auto-size), truncate if too long
     table.new_column(c"COMMAND", 0.0, SCOLS_FL_TRUNC)?;
+
+    if json {
+        ns.set_json_type(SCOLS_JSON_NUMBER)?;
+        nprocs.set_json_type(SCOLS_JSON_NUMBER)?;
+        pid.set_json_type(SCOLS_JSON_NUMBER)?;
+    }
 
     Ok(table)
 }
@@ -593,11 +626,18 @@ fn display_namespaces(lsns: &Lsns) -> Result<(), LsnsError> {
     // Initialize smartcols
     smartcols::initialize();
 
-    let mut table = get_table_with_columns()?;
+    let mut table = get_table_with_columns(lsns.json)?;
 
     // Enable or disable headings based on flag
     if lsns.noheadings {
         table.enable_headings(false)?;
+    }
+    if lsns.raw {
+        table.enable_raw(true)?;
+    }
+    if lsns.json {
+        table.enable_json(true)?;
+        table.set_name(c"namespaces")?;
     }
 
     // Build username cache once before displaying
@@ -606,7 +646,8 @@ fn display_namespaces(lsns: &Lsns) -> Result<(), LsnsError> {
     // Build process lookup map for O(1) access by PID
     let process_map: HashMap<i32, &Process> = lsns.processes.iter().map(|p| (p.pid, p)).collect();
 
-    // Add each namespace as a row
+    // Namespaces to show, after the --persistent, --type and --task filters
+    let mut selected: Vec<&Namespace> = Vec::new();
     for ns in &lsns.namespaces {
         if lsns.persistent && ns.nprocs != 0 {
             continue;
@@ -628,6 +669,10 @@ fn display_namespaces(lsns: &Lsns) -> Result<(), LsnsError> {
             continue;
         }
 
+        selected.push(ns);
+    }
+
+    for ns in selected {
         // Find representative process using O(1) HashMap lookup
         let rep_pid = ns.representative_pid.unwrap_or(0);
         let rep_proc = process_map.get(&rep_pid).copied();
