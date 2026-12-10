@@ -27,10 +27,7 @@ use std::ptr;
 use std::str::FromStr;
 
 use clap::{Arg, ArgAction, ArgMatches, Command, crate_version};
-use uucore::{
-    error::{UResult, USimpleError},
-    format_usage, help_about, help_usage,
-};
+use uucore::{error::UResult, format_usage, help_about, help_usage};
 
 #[cfg(target_os = "linux")]
 use crate::column::{ColumnInfo, OutputColumns};
@@ -139,7 +136,8 @@ pub fn uu_app() -> Command {
                 .long(options::PID)
                 .value_name(options::PID)
                 .allow_hyphen_values(true)
-                .overrides_with(options::PID)
+                .value_parser(parse_pid)
+                .action(ArgAction::Append)
                 .help("display only locks held by this process"),
         )
         .arg(
@@ -168,14 +166,14 @@ pub fn uu_app() -> Command {
 
 /// Parses a PID like strtol: leading blanks, an optional sign, then digits
 /// only; `0` means no filtering.
-fn parse_pid(value: &str) -> UResult<pid_t> {
+fn parse_pid(value: &str) -> Result<pid_t, String> {
     let invalid = |reason: &str| {
         let suffix = if reason.is_empty() {
             String::new()
         } else {
             format!(": {reason}")
         };
-        USimpleError::new(1, format!("invalid PID argument: '{value}'{suffix}"))
+        format!("invalid PID argument: '{value}'{suffix}")
     };
     let trimmed = value.trim_start_matches(|c| matches!(c, ' ' | '\t'..='\r'));
     let (negative, digits) = match trimmed.as_bytes().first() {
@@ -194,10 +192,10 @@ fn parse_pid(value: &str) -> UResult<pid_t> {
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let args = uu_app().try_get_matches_from_mut(args)?;
+    // every -p is checked, the last one is used
     let target_pid = args
-        .get_one::<String>(options::PID)
-        .map(|value| parse_pid(value))
-        .transpose()?;
+        .get_many::<pid_t>(options::PID)
+        .and_then(|values| values.next_back().copied());
 
     let output_mode = OutputMode::from(&args);
 
@@ -264,7 +262,11 @@ fn lslocks(
 }
 
 #[cfg(not(target_os = "linux"))]
-fn lslocks(_args: &ArgMatches, _output_mode: OutputMode) -> Result<(), LsLocksError> {
+fn lslocks(
+    _args: &ArgMatches,
+    _output_mode: OutputMode,
+    _target_pid: Option<pid_t>,
+) -> Result<(), LsLocksError> {
     unimplemented!()
 }
 

@@ -53,3 +53,25 @@ fn test_pid_parsing() {
         .code_is(1)
         .stderr_contains("Numerical result out of range");
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_every_pid_is_checked() {
+    new_ucmd!()
+        .args(&["-p", "abc", "-p", "1"])
+        .fails()
+        .code_is(1);
+    new_ucmd!()
+        .args(&["-p", "abc", "--help"])
+        .fails()
+        .code_is(1);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_negative_pid_matches_nothing() {
+    new_ucmd!()
+        .args(&["-p", "-1", "-o", "PID"])
+        .succeeds()
+        .no_stdout();
+}
