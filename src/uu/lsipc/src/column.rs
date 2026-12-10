@@ -164,7 +164,10 @@ impl From<&'_ clap::ArgMatches> for OutputColumns {
             return Self::default();
         };
 
-        let allowed_column_names = if args.get_flag(crate::options::GLOBAL) {
+        let no_resource = !(args.get_flag(crate::options::QUEUES)
+            || args.get_flag(crate::options::SHMEMS)
+            || args.get_flag(crate::options::SEMAPHORES));
+        let allowed_column_names = if args.get_flag(crate::options::GLOBAL) || no_resource {
             &all::SUMMARY[..]
         } else if args.get_flag(crate::options::QUEUES) {
             &all::QUEUES[..]
@@ -173,7 +176,7 @@ impl From<&'_ clap::ArgMatches> for OutputColumns {
         } else if args.get_flag(crate::options::SEMAPHORES) {
             &all::SEMAPHORES[..]
         } else {
-            unreachable!()
+            &all::SUMMARY[..]
         };
 
         let (list, not_applicable): (Vec<&ColumnInfo>, Vec<&ColumnInfo>) =
