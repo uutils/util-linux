@@ -430,3 +430,47 @@ fn test_hexdump_hex_digit_b_is_not_a_suffix() {
         .succeeds()
         .stdout_is("000001b\n");
 }
+
+#[test]
+fn test_hexdump_unit_spellings() {
+    for (arg, end) in [
+        ("1kb", "00003e8"),
+        ("1Kib", "0000400"),
+        ("0x1kb", "00003e8"),
+    ] {
+        new_ucmd!()
+            .args(&["-s", arg])
+            .pipe_in("A".repeat(2048))
+            .succeeds()
+            .stdout_str()
+            .starts_with(end)
+            .then_some(())
+            .expect("unexpected first offset");
+    }
+    for arg in ["kb", "1R", "1Q"] {
+        new_ucmd!()
+            .args(&["-n", arg])
+            .fails()
+            .code_is(1)
+            .stderr_only(format!(
+                "hexdump: failed to parse length: '{arg}': Invalid argument\n"
+            ));
+    }
+}
+
+#[test]
+fn test_hexdump_every_repeated_value_is_validated() {
+    new_ucmd!()
+        .args(&["-s", "abc", "-s", "3"])
+        .fails()
+        .code_is(1)
+        .stderr_only("hexdump: failed to parse offset: 'abc': Invalid argument\n");
+}
+
+#[test]
+fn test_hexdump_zero_length_prints_nothing() {
+    new_ucmd!()
+        .args(&["-n", "0", "-s", "5", "missing.txt"])
+        .succeeds()
+        .no_output();
+}

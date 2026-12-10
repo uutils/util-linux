@@ -225,15 +225,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let options = HexdumpOptions {
         formats: formats.into_values().collect(),
-        length: matches
-            .get_one::<String>("length")
-            .map(|s| parse_number(s, "length"))
-            .transpose()?,
-        skip: matches
-            .get_one::<String>("skip")
-            .map(|s| parse_number(s, "offset"))
-            .transpose()?
-            .unwrap_or(0),
+        length: last_number(&matches, "length", "length")?,
+        skip: last_number(&matches, "skip", "offset")?.unwrap_or(0),
         no_squeezing: matches.get_flag("no-squeezing"),
         files: matches
             .get_many::<String>("files")
@@ -251,7 +244,25 @@ fn parse_number(arg: &str, what: &str) -> UResult<u64> {
     let trimmed = arg.trim_start();
     let trimmed = trimmed.strip_prefix('+').unwrap_or(trimmed);
     let normalized = trimmed.replacen("0X", "0x", 1);
-    if normalized.ends_with('b') && !normalized.starts_with("0x") {
+    let mut normalized = normalized;
+    if !normalized.starts_with(|c: char| c.is_ascii_digit()) {
+        return Err(invalid("Invalid argument"));
+    }
+    if normalized.ends_with('b') {
+        // `kb` and `kib` are spelled like `kB` and `KiB`, but a `b` straight
+        // after a digit is not a unit (in hexadecimal it is a digit).
+        let before = normalized[..normalized.len() - 1].chars().next_back();
+        let hex_digit =
+            normalized.starts_with("0x") && before.is_some_and(|c| c.is_ascii_hexdigit());
+        if !hex_digit {
+            if !before.is_some_and(|c| c.is_ascii_alphabetic()) {
+                return Err(invalid("Invalid argument"));
+            }
+            normalized.pop();
+            normalized.push('B');
+        }
+    }
+    if normalized.ends_with(|c| "rRqQ".contains(c)) || normalized.to_lowercase().ends_with("rib") {
         return Err(invalid("Invalid argument"));
     }
     match parse_size::parse_size_u64(&normalized) {
@@ -263,7 +274,21 @@ fn parse_number(arg: &str, what: &str) -> UResult<u64> {
     }
 }
 
+/// Every occurrence is validated, the last one is used.
+fn last_number(matches: &clap::ArgMatches, id: &str, what: &str) -> UResult<Option<u64>> {
+    let mut last = None;
+    if let Some(values) = matches.get_many::<String>(id) {
+        for value in values {
+            last = Some(parse_number(value, what)?);
+        }
+    }
+    Ok(last)
+}
+
 fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
+    if options.length == Some(0) {
+        return Ok(());
+    }
     let mut reader = ChainedFileReader::new(options.files.clone(), options.length);
     let mut offset = reader.skip_bytes(options.skip);
     let mut last_line: Vec<u8> = Vec::new();
@@ -482,20 +507,18 @@ pub fn uu_app() -> Command {
                 .short('n')
                 .long("length")
                 .help("interpret only length bytes of input")
-                .action(ArgAction::Set)
+                .action(ArgAction::Append)
                 .num_args(1)
-                .allow_hyphen_values(true)
-                .overrides_with("length"),
+                .allow_hyphen_values(true),
         )
         .arg(
             Arg::new("skip")
                 .short('s')
                 .long("skip")
                 .help("skip offset bytes from the beginning")
-                .action(ArgAction::Set)
+                .action(ArgAction::Append)
                 .num_args(1)
-                .allow_hyphen_values(true)
-                .overrides_with("skip"),
+                .allow_hyphen_values(true),
         )
         .arg(
             Arg::new("no-squeezing")
