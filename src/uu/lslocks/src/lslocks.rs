@@ -195,7 +195,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     // every -p is checked, the last one is used
     let target_pid = args
         .get_many::<pid_t>(options::PID)
-        .and_then(|values| values.next_back().copied());
+        .and_then(|mut values| values.next_back().copied());
 
     let output_mode = OutputMode::from(&args);
 
