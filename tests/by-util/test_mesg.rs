@@ -24,7 +24,6 @@ fn test_no_terminal() {
 
 #[cfg(target_family = "unix")]
 fn on_pty(mode: u32, args: &[&str]) -> (uutests::util::CmdResult, u32) {
-    use std::os::fd::AsFd;
     use std::os::unix::fs::PermissionsExt;
     let pty = nix::pty::openpty(None, None).unwrap();
     let slave = std::fs::File::from(pty.slave.try_clone().unwrap());
@@ -35,7 +34,9 @@ fn on_pty(mode: u32, args: &[&str]) -> (uutests::util::CmdResult, u32) {
         .args(args)
         .set_stdin(std::process::Stdio::from(slave))
         .run();
-    let mode = nix::sys::stat::fstat(pty.slave.as_fd()).unwrap().st_mode & 0o777;
+    // Permissions::mode is a u32 everywhere, unlike st_mode.
+    let slave = std::fs::File::from(pty.slave);
+    let mode = slave.metadata().unwrap().permissions().mode() & 0o777;
     (result, mode)
 }
 
