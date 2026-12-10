@@ -414,7 +414,13 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                             verbose,
                             *value,
                         ) {
-                            if verbose {
+                            // util-linux exits on a --getsz failure without
+                            // the verbose "failed." line.
+                            let is_getsz = matches!(
+                                ioctl_action,
+                                IoctlCommand::GetAttribute(IoctlArgType::U64Sectors)
+                            );
+                            if verbose && !is_getsz {
                                 println!("{description} failed.");
                             }
                             return Err(e);

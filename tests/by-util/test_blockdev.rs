@@ -72,6 +72,16 @@ mod linux {
             .code_is(1)
             .stderr_is("blockdev: could not get device size\n");
     }
+
+    #[test]
+    fn test_getsz_error_verbose() {
+        new_ucmd!()
+            .args(&["-v", "--getsz", "/dev/null"])
+            .fails()
+            .code_is(1)
+            .no_stdout()
+            .stderr_is("blockdev: could not get device size\n");
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
