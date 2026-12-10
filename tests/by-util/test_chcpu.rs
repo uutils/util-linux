@@ -147,5 +147,19 @@ fn test_repeated_option_last_wins() {
         .args(&["--configure", "1", "--configure", "0"])
         .fails()
         .code_is(64)
-        .stderr_contains("CPU 0 is not configurable");
+        .stderr_is("chcpu: CPU 0 is not configurable\n");
+}
+
+#[test]
+fn test_repeated_rescan_and_dispatch_are_accepted() {
+    new_ucmd!()
+        .args(&["-r", "-r"])
+        .fails()
+        .code_is(1)
+        .stderr_does_not_contain("multiple times");
+    new_ucmd!()
+        .args(&["-p", "horizontal", "-p", "vertical"])
+        .fails()
+        .code_is(1)
+        .stderr_does_not_contain("multiple times");
 }

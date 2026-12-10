@@ -148,6 +148,7 @@ pub fn uu_app() -> Command {
                 .value_name(options::MODE)
                 .value_parser(EnumValueParser::<DispatchMode>::new())
                 .action(ArgAction::Set)
+                .overrides_with(options::DISPATCH)
                 .help("set dispatching mode"),
         )
         .arg(
@@ -155,6 +156,7 @@ pub fn uu_app() -> Command {
                 .short('r')
                 .long(options::RESCAN)
                 .action(ArgAction::SetTrue)
+                .overrides_with(options::RESCAN)
                 .help("trigger rescan of CPUs"),
         )
         .group(
