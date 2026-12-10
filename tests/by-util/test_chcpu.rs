@@ -126,3 +126,26 @@ mod linux {
             .stderr_is(format!("chcpu: CPU {ABSENT_CPU} does not exist\n"));
     }
 }
+
+// x86 CPUs cannot be configured: the failure is reported, and the exit
+// status is 64 even though no CPU could be changed
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn test_not_configurable_exit_status() {
+    new_ucmd!()
+        .args(&["--configure", "0"])
+        .fails()
+        .code_is(64)
+        .stderr_contains("CPU 0 is not configurable");
+}
+
+// a repeated option is accepted, the last one is used
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn test_repeated_option_last_wins() {
+    new_ucmd!()
+        .args(&["--configure", "3-1", "--configure", "0"])
+        .fails()
+        .code_is(64)
+        .stderr_contains("CPU 0 is not configurable");
+}
