@@ -218,3 +218,37 @@ fn test_non_ascii_bytes_are_compared_as_bytes() {
         .succeeds()
         .stdout_only("École\n");
 }
+
+#[test]
+fn test_wordlist_environment_variable() {
+    let scene = scene_with("list", "Banana\nbanana\ncherry\n");
+    // Without a file operand the dictionary is compared with -d and -f.
+    scene
+        .ucmd()
+        .env("WORDLIST", "list")
+        .arg("BAN")
+        .succeeds()
+        .stdout_only("Banana\nbanana\n");
+}
+
+#[test]
+fn test_repeated_options() {
+    let scene = scene_with("words", SORTED);
+    scene
+        .ucmd()
+        .args(&["-ff", "-t", "z", "-t", "p", "APP", "words"])
+        .succeeds()
+        .stdout_only("Apple\napple pie\n");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_files_without_a_size_are_refused() {
+    for file in ["/dev/zero", "/dev/null"] {
+        new_ucmd!()
+            .args(&["a", file])
+            .fails()
+            .code_is(1)
+            .stderr_only(format!("look: {file}: Invalid argument\n"));
+    }
+}

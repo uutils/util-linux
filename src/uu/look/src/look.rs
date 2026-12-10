@@ -5,7 +5,8 @@
 
 use clap::{crate_version, Arg, ArgAction, Command};
 use std::ffi::OsString;
-use std::fs;
+use std::fs::File;
+use std::io::Read;
 use std::io::{self, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use uucore::error::{set_exit_code, strip_errno, UResult, USimpleError};
@@ -86,12 +87,14 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 fold: true,
                 alnum_only: true,
             };
-            let dictionary = if matches.get_flag(options::ALTERNATIVE) {
-                ALTERNATIVE_DICTIONARY
+            if matches.get_flag(options::ALTERNATIVE) {
+                OsString::from(ALTERNATIVE_DICTIONARY)
             } else {
-                DEFAULT_DICTIONARY
-            };
-            OsString::from(dictionary)
+                // $WORDLIST replaces the default dictionary when it can be read.
+                std::env::var_os("WORDLIST")
+                    .filter(|path| File::open(path).is_ok())
+                    .unwrap_or_else(|| OsString::from(DEFAULT_DICTIONARY))
+            }
         }
     };
 
@@ -112,14 +115,22 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let name = file.to_string_lossy().into_owned();
     let fail = |reason: &str| USimpleError::new(1, format!("{name}: {reason}"));
-    let data = fs::read(&file).map_err(|e| {
-        if e.raw_os_error() == Some(21) {
-            // The reference maps the file and cannot map a directory.
-            fail("No such device")
-        } else {
-            fail(&strip_errno(&e))
-        }
-    })?;
+    let mut file = File::open(&file).map_err(|e| fail(&strip_errno(&e)))?;
+    let metadata = file.metadata().map_err(|e| fail(&strip_errno(&e)))?;
+    if metadata.is_dir() {
+        // The reference maps the file and cannot map a directory.
+        return Err(fail("No such device"));
+    }
+    // The reference maps st_size bytes: a pipe, a device or a /proc file has
+    // none, and is refused rather than read.
+    if metadata.len() == 0 {
+        return Err(fail("Invalid argument"));
+    }
+    let mut data = Vec::new();
+    Read::by_ref(&mut file)
+        .take(metadata.len())
+        .read_to_end(&mut data)
+        .map_err(|e| fail(&strip_errno(&e)))?;
     if data.is_empty() {
         return Err(fail("Invalid argument"));
     }
@@ -133,7 +144,10 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                     if e.kind() == io::ErrorKind::BrokenPipe {
                         Ok(())
                     } else {
-                        Err(e)
+                        Err(USimpleError::new(
+                            1,
+                            format!("write error: {}", strip_errno(&e)),
+                        ))
                     }
                 })?;
             Ok(())
@@ -238,6 +252,7 @@ pub fn uu_app() -> Command {
         .about(ABOUT)
         .override_usage(format_usage(USAGE))
         .infer_long_args(true)
+        .args_override_self(true)
         .arg(
             Arg::new(options::ALTERNATIVE)
                 .short('a')
