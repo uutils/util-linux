@@ -151,6 +151,7 @@ fn test_repeated_option_last_wins() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn test_repeated_rescan_and_dispatch_are_accepted() {
     new_ucmd!()
         .args(&["-r", "-r"])
