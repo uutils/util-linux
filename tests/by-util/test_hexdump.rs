@@ -235,7 +235,7 @@ fn test_hexdump_open_error() {
         .args(&["-C", "valid1.txt", "nonexistent.txt", "valid2.txt"])
         .fails()
         .code_is(1)
-        .stderr_contains("cannot open 'nonexistent.txt'")
+        .stderr_contains("nonexistent.txt: No such file or directory\n")
         .stdout_is(
             "00000000  41 42 43 44 45 46                                 |ABCDEF|\n00000006\n",
         );
@@ -265,8 +265,8 @@ fn test_hexdump_all_files_nonexistent() {
         .args(&["missing1.txt", "missing2.txt"])
         .fails()
         .code_is(1)
-        .stderr_contains("cannot open 'missing1.txt'")
-        .stderr_contains("cannot open 'missing2.txt'")
+        .stderr_contains("missing1.txt: No such file or directory\n")
+        .stderr_contains("missing2.txt: No such file or directory\n")
         .stderr_contains("all input file arguments failed");
 }
 
@@ -292,13 +292,13 @@ fn test_hexdump_invalid_skip_and_length() {
         .args(&["-C", "-s", "invalid"])
         .fails()
         .code_is(1)
-        .stderr_contains("invalid skip");
+        .stderr_only("hexdump: failed to parse offset: 'invalid': Invalid argument\n");
 
     new_ucmd!()
         .args(&["-C", "-n", "invalid"])
         .fails()
         .code_is(1)
-        .stderr_contains("invalid length");
+        .stderr_only("hexdump: failed to parse length: 'invalid': Invalid argument\n");
 }
 
 #[test]
@@ -364,4 +364,69 @@ fn test_hexdump_skip_beyond_file() {
         .pipe_in("ABC")
         .succeeds()
         .stdout_is("00000064\n");
+}
+
+#[test]
+fn test_hexdump_number_syntax() {
+    for (arg, expected) in [
+        ("0x10", "0000010\n"),
+        ("0X10", "0000010\n"),
+        ("+16", "0000010\n"),
+        (" 16", "0000010\n"),
+        ("020", "0000010\n"),
+    ] {
+        let input = "A".repeat(16);
+        let result = new_ucmd!().args(&["-s", arg]).pipe_in(input).succeeds();
+        assert!(result.stdout_str().ends_with(expected), "{arg}");
+    }
+}
+
+#[test]
+fn test_hexdump_rejects_bad_numbers() {
+    for (option, what) in [("-s", "offset"), ("-n", "length")] {
+        for arg in ["1b", "-1", "1.5", "0x", "1+"] {
+            new_ucmd!()
+                .args(&[option, arg])
+                .fails()
+                .code_is(1)
+                .stderr_only(format!(
+                    "hexdump: failed to parse {what}: '{arg}': Invalid argument\n"
+                ));
+        }
+        new_ucmd!()
+            .args(&[option, "99999999999999999999"])
+            .fails()
+            .code_is(1)
+            .stderr_only(format!(
+                "hexdump: failed to parse {what}: '99999999999999999999': Numerical result out of range\n"
+            ));
+    }
+}
+
+#[test]
+fn test_hexdump_last_skip_and_length_win() {
+    new_ucmd!()
+        .args(&["-n", "3", "-n", "4", "-s", "1", "-s", "2"])
+        .pipe_in("abcdefgh")
+        .succeeds()
+        .stdout_is("0000002 6463 6665                              \n0000006\n");
+}
+
+#[test]
+fn test_hexdump_skip_with_missing_file_prints_no_offset() {
+    new_ucmd!()
+        .args(&["-C", "-s", "16", "missing.txt"])
+        .fails()
+        .code_is(1)
+        .stdout_is("")
+        .stderr_contains("missing.txt: No such file or directory");
+}
+
+#[test]
+fn test_hexdump_hex_digit_b_is_not_a_suffix() {
+    new_ucmd!()
+        .args(&["-s", "0x1b"])
+        .pipe_in("A".repeat(27))
+        .succeeds()
+        .stdout_is("000001b\n");
 }

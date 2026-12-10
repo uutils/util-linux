@@ -50,7 +50,7 @@ impl ChainedFileReader {
                     return true;
                 }
                 Err(e) => {
-                    uucore::show_error!("cannot open '{}': {}", file_path, e);
+                    uucore::show_error!("{}: {}", file_path, uucore::error::strip_errno(&e));
                     set_exit_code(1);
                     self.open_error_count += 1;
                     self.current_file_index += 1;
@@ -225,14 +225,42 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let options = HexdumpOptions {
         formats: formats.into_values().collect(),
-        length: matches.get_one::<u64>("length").copied(),
-        skip: matches.get_one::<u64>("skip").copied().unwrap_or(0),
+        length: matches
+            .get_one::<String>("length")
+            .map(|s| parse_number(s, "length"))
+            .transpose()?,
+        skip: matches
+            .get_one::<String>("skip")
+            .map(|s| parse_number(s, "offset"))
+            .transpose()?
+            .unwrap_or(0),
         no_squeezing: matches.get_flag("no-squeezing"),
         files: matches
             .get_many::<String>("files")
             .map(|files| files.cloned().collect()),
     };
     run_hexdump(options)
+}
+
+/// Parse a size the way the reference does: optional leading blanks and `+`,
+/// decimal, `0x`/`0X` hexadecimal or leading-zero octal digits, then an optional
+/// multiplier suffix. A bare `b` suffix is not accepted.
+fn parse_number(arg: &str, what: &str) -> UResult<u64> {
+    let invalid =
+        |reason: &str| USimpleError::new(1, format!("failed to parse {what}: '{arg}': {reason}"));
+    let trimmed = arg.trim_start();
+    let trimmed = trimmed.strip_prefix('+').unwrap_or(trimmed);
+    let normalized = trimmed.replacen("0X", "0x", 1);
+    if normalized.ends_with('b') && !normalized.starts_with("0x") {
+        return Err(invalid("Invalid argument"));
+    }
+    match parse_size::parse_size_u64(&normalized) {
+        Ok(value) => Ok(value),
+        Err(parse_size::ParseSizeError::SizeTooBig(_)) => {
+            Err(invalid("Numerical result out of range"))
+        }
+        Err(_) => Err(invalid("Invalid argument")),
+    }
 }
 
 fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
@@ -267,7 +295,7 @@ fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
         offset += line_data.len() as u64;
     }
 
-    if offset != 0 {
+    if offset != 0 && reader.open_error_count != reader.file_paths.len() {
         // Formatting of end offset must match last format's
         print_offset(offset, *options.formats.last().unwrap());
         println!();
@@ -456,9 +484,8 @@ pub fn uu_app() -> Command {
                 .help("interpret only length bytes of input")
                 .action(ArgAction::Set)
                 .num_args(1)
-                .value_parser(|s: &str| -> Result<u64, String> {
-                    parse_size::parse_size_u64(s).map_err(|e| format!("invalid length: {}", e))
-                }),
+                .allow_hyphen_values(true)
+                .overrides_with("length"),
         )
         .arg(
             Arg::new("skip")
@@ -467,9 +494,8 @@ pub fn uu_app() -> Command {
                 .help("skip offset bytes from the beginning")
                 .action(ArgAction::Set)
                 .num_args(1)
-                .value_parser(|s: &str| -> Result<u64, String> {
-                    parse_size::parse_size_u64(s).map_err(|e| format!("invalid skip: {}", e))
-                }),
+                .allow_hyphen_values(true)
+                .overrides_with("skip"),
         )
         .arg(
             Arg::new("no-squeezing")
