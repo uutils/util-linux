@@ -71,7 +71,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
             Ok(format.to_string())
         } else {
             Err(USimpleError::new(
-                0,
+                1,
                 format!("unknown time format: {format}"),
             ))
         }
@@ -84,6 +84,16 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     } else {
         WTMP_PATH.to_string()
     };
+
+    // Name the file when it cannot be opened, like util-linux.
+    if let Err(e) = fs::File::open(&file) {
+        let text = e.to_string();
+        let reason = text.split(" (os error").next().unwrap_or(&text);
+        return Err(USimpleError::new(
+            1,
+            format!("cannot open {file}: {reason}"),
+        ));
+    }
 
     let user: Option<Vec<String>> =
         if let Some(users) = matches.get_many::<String>(options::USER_TTY) {
