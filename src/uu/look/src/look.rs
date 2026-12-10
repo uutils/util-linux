@@ -8,7 +8,6 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
 use std::io::{self, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use uucore::error::{set_exit_code, strip_errno, UResult, USimpleError};
 use uucore::{format_usage, help_about, help_usage};
 
@@ -74,7 +73,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         ));
     }
 
-    let mut search = operands[0].clone().into_vec();
+    let mut search = operands[0].as_encoded_bytes().to_vec();
     let mut rules = Rules {
         fold: matches.get_flag(options::IGNORE_CASE),
         alnum_only: matches.get_flag(options::ALPHANUM),
@@ -100,7 +99,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     // The string ends after the first termination character.
     if let Some(terminate) = matches.get_one::<OsString>(options::TERMINATE) {
-        if let Some(&byte) = terminate.as_bytes().first() {
+        if let Some(&byte) = terminate.as_encoded_bytes().first() {
             if let Some(position) = search.iter().position(|&b| b == byte) {
                 search.truncate(position + 1);
             }

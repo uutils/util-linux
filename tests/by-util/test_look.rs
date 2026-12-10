@@ -183,24 +183,36 @@ fn test_bad_usage() {
 fn test_missing_empty_and_directory_files() {
     let scene = scene_with("empty", "");
     scene.fixtures.mkdir("dir");
+    // The reasons come from the operating system, which words them
+    // differently on Windows.
+    #[cfg(unix)]
+    let missing = "look: missing: No such file or directory\n";
+    #[cfg(not(unix))]
+    let missing = "look: missing: ";
     scene
         .ucmd()
         .args(&["a", "missing"])
         .fails()
         .code_is(1)
-        .stderr_only("look: missing: No such file or directory\n");
+        .stderr_contains(missing);
     scene
         .ucmd()
         .args(&["a", "empty"])
         .fails()
         .code_is(1)
         .stderr_only("look: empty: Invalid argument\n");
+    // Windows cannot open a directory at all.
+    #[cfg(unix)]
+    let expected = "look: dir: No such device\n";
+    #[cfg(not(unix))]
+    let expected = "look: dir: ";
     scene
         .ucmd()
         .args(&["a", "dir"])
         .fails()
         .code_is(1)
-        .stderr_only("look: dir: No such device\n");
+        .no_stdout()
+        .stderr_contains(expected);
 }
 
 #[test]
