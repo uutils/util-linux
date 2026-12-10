@@ -52,6 +52,19 @@ mod linux {
     }
 
     #[test]
+    fn test_failing_ioctl_exits_1() {
+        // Thawing a filesystem that is not frozen is harmless.
+        let dir = tempfile::tempdir().unwrap();
+        new_ucmd!()
+            .arg("--unfreeze")
+            .arg(dir.path())
+            .fails()
+            .code_is(1)
+            .no_stdout()
+            .stderr_contains(": unfreeze failed: ");
+    }
+
+    #[test]
     fn test_fails_on_non_existing_path() {
         for option in ["-u", "-f", "-u -u"] {
             new_ucmd!()
