@@ -44,10 +44,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         )
     };
 
-    let namespace = args
-        .get_one::<String>(options::NAMESPACE)
-        .map(|s| namespace_from_str(s).map_err(&invalid))
-        .transpose()?;
+    let namespace = args.get_one::<String>(options::NAMESPACE);
     let name: Option<&String> = args.get_one(options::NAME);
 
     // the same checks, in the same order, as the reference
@@ -76,13 +73,16 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     } else if md5 || sha1 {
         let f = if md5 { Uuid::new_v3 } else { Uuid::new_v5 };
         let name = name.expect("name to be set");
+        // the hex name is decoded before the namespace is parsed
         let name = if args.get_flag(options::HEX) {
             decode_hex(name).ok_or_else(|| invalid("not a valid hex string".into()))?
         } else {
             name.as_bytes().to_vec()
         };
 
-        println!("{:?}", f(&namespace.expect("namespace to be set"), &name));
+        let namespace =
+            namespace_from_str(namespace.expect("namespace to be set")).map_err(&invalid)?;
+        println!("{:?}", f(&namespace, &name));
     } else {
         // Random is the default
         println!("{}", Uuid::new_v4());
@@ -177,6 +177,7 @@ pub fn uu_app() -> Command {
                 .short('x')
                 .long(options::HEX)
                 .action(ArgAction::SetTrue)
+                .overrides_with(options::HEX)
                 .help("interpret name as a hex string"),
         )
 }

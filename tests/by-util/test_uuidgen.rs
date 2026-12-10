@@ -88,6 +88,22 @@ fn test_check_order_and_messages() {
         .arg("-m")
         .fails()
         .stderr_contains("--md5 or --sha1 requires --namespace argument");
+    // the namespace is only parsed once the other checks have passed
+    new_ucmd!()
+        .args(&["-n", "foo", "-N", "a"])
+        .fails()
+        .stderr_contains("--namespace requires --md5 or --sha1");
+    new_ucmd!()
+        .args(&["-n", "foo"])
+        .fails()
+        .stderr_contains("--namespace requires --name argument");
+    new_ucmd!()
+        .args(&["-m", "-x", "-n", "foo", "-N", "zz"])
+        .fails()
+        .stderr_contains("not a valid hex string");
+    new_ucmd!()
+        .args(&["-xx", "-m", "-n", "@dns", "-N", "6161"])
+        .succeeds();
     // the last -N is used, even when it looks like an option
     new_ucmd!()
         .args(&["-n", "@dns", "-N", "a", "-N", "-m", "-m"])
