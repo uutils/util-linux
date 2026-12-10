@@ -1,0 +1,15 @@
+[package]
+name = "uu_look"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+path = "src/look.rs"
+
+[[bin]]
+name = "look"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+uucore = { workspace = true }
