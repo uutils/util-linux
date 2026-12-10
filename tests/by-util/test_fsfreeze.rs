@@ -10,6 +10,15 @@ fn test_invalid_arg() {
     new_ucmd!().arg("--definitely-invalid").fails().code_is(1);
 }
 
+#[test]
+fn test_help_does_not_advertise_repeated_mountpoint() {
+    new_ucmd!()
+        .arg("--help")
+        .succeeds()
+        .stdout_contains("<MOUNTPOINT>")
+        .stdout_does_not_contain("[mountpoint]");
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
 

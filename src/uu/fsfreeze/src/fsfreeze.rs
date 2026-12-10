@@ -53,9 +53,12 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let file = File::open(mountpoint).map_err(|e| {
         USimpleError::new(1, format!("cannot open {mountpoint}: {}", strip_errno(&e)))
     })?;
-    let metadata = file
-        .metadata()
-        .map_err(|e| USimpleError::new(1, format!("{mountpoint}: {}", strip_errno(&e))))?;
+    let metadata = file.metadata().map_err(|e| {
+        USimpleError::new(
+            1,
+            format!("stat of {mountpoint} failed: {}", strip_errno(&e)),
+        )
+    })?;
     if !metadata.is_dir() {
         return Err(USimpleError::new(
             1,
@@ -106,6 +109,7 @@ pub fn uu_app() -> Command {
         .arg(
             Arg::new("mountpoint")
                 .help("mountpoint of the filesystem")
+                .hide(true)
                 .num_args(0..)
                 .action(ArgAction::Append),
         )
