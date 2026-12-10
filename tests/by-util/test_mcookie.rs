@@ -228,7 +228,13 @@ fn test_verbose_repeated_and_operands_ignored() {
 fn test_unreadable_seed_counts_as_empty() {
     let (at, mut ucmd) = uutests::at_and_ucmd!();
     at.mkdir("dir");
-    ucmd.args(&["-v", "-f", "dir"])
-        .succeeds()
-        .stderr_contains("Got 0 bytes from dir");
+    let result = ucmd.args(&["-v", "-f", "dir"]).succeeds();
+    // Unix opens a directory and fails to read it; Windows refuses to open it,
+    // and a seed that cannot be opened is skipped.
+    #[cfg(unix)]
+    result.stderr_contains("Got 0 bytes from dir");
+    #[cfg(not(unix))]
+    result
+        .stderr_contains("mcookie: cannot open dir: ")
+        .stderr_does_not_contain("bytes from dir");
 }
