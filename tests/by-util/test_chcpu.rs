@@ -144,7 +144,7 @@ fn test_not_configurable_exit_status() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn test_repeated_option_last_wins() {
     new_ucmd!()
-        .args(&["--configure", "3-1", "--configure", "0"])
+        .args(&["--configure", "1", "--configure", "0"])
         .fails()
         .code_is(64)
         .stderr_contains("CPU 0 is not configurable");

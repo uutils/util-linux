@@ -225,9 +225,7 @@ impl CpuList {
                     // a CPU that cannot be changed at all is not a hard failure
                     skipped |= matches!(
                         err,
-                        ChCpuError::CpuNotHotPluggable(_)
-                            | ChCpuError::CpuNotConfigurable(_)
-                            | ChCpuError::InvalidCpuIndex(_)
+                        ChCpuError::CpuNotHotPluggable(_) | ChCpuError::CpuNotConfigurable(_)
                     );
                     uucore::show!(err);
                     failure_occurred = true;
