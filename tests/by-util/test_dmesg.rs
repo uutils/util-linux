@@ -337,3 +337,42 @@ fn test_json_decode() {
         .no_stderr()
         .stdout_contains("\"pri\": 18,");
 }
+
+#[test]
+fn test_unprintable_stays_escaped() {
+    new_ucmd!()
+        .args(&["-K", "kmsg.input.3", "-t"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(
+            "zero a\nzero b\none us\n\
+             esc \\x1b[0m \\x7f \\xZZ \\x4 \\x41 \\xff end\\x\n\
+             c1 \\xc2\\x9b end\n",
+        );
+}
+
+#[test]
+fn test_delta_stays_zero_while_timestamps_are_zero() {
+    new_ucmd!()
+        .args(&["-K", "kmsg.input.3", "-d"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("[    0.000001 <    0.000000>] one us\n")
+        .stdout_contains("[    1.000001 <    1.000000>] esc");
+    new_ucmd!()
+        .args(&["-K", "kmsg.input.3", "-e", "-d"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("[<    0.000000>] one us\n");
+}
+
+#[test]
+fn test_repeated_flags_and_signed_numbers() {
+    mixed(&["-x", "-x", "-k", "-k", "-d", "-d"]).code_is(0);
+    mixed(&["-r", "-r", "-u", "-u"]).code_is(0);
+    new_ucmd!()
+        .args(&["-f", "+3"])
+        .fails()
+        .code_is(1)
+        .stderr_only("dmesg: unknown facility '+3'\n");
+}

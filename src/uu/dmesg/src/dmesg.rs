@@ -88,8 +88,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         for list in list_args {
             for arg in list.split(',') {
                 let facility = match arg {
-                    _ if arg.parse::<u32>().is_ok_and(|n| n < 12) => {
-                        Facility::from(arg.parse::<u32>().unwrap_or_default() << 3)
+                    _ if parse_index(arg).is_some_and(|n| n < 12) => {
+                        Facility::from(parse_index(arg).unwrap_or_default() << 3)
                     }
                     "kern" => Facility::Kern,
                     "user" => Facility::User,
@@ -139,8 +139,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         for list in list_args {
             for arg in list.split(',') {
                 let level = match arg {
-                    _ if arg.parse::<u32>().is_ok_and(|n| n < 8) => {
-                        Level::from(arg.parse::<u32>().unwrap_or_default())
+                    _ if parse_index(arg).is_some_and(|n| n < 8) => {
+                        Level::from(parse_index(arg).unwrap_or_default())
                     }
                     "emerg" => Level::Emerg,
                     "alert" => Level::Alert,
@@ -177,8 +177,17 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     Ok(())
 }
 
+/// Parse a plain decimal number (no sign) used as facility or level.
+fn parse_index(arg: &str) -> Option<u32> {
+    if arg.is_empty() || !arg.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    arg.parse().ok()
+}
+
 pub fn uu_app() -> Command {
     Command::new(uucore::util_name())
+        .args_override_self(true)
         .override_usage(format_usage(USAGE))
         .about(ABOUT)
         .version(crate_version!())
@@ -387,7 +396,7 @@ impl Dmesg<'_> {
             let delta = (self.show_delta || matches!(self.time_format, TimeFormat::Delta))
                 .then(|| delta_formatter.format(record.timestamp_us));
             match (&self.time_format, delta) {
-                (TimeFormat::Delta, Some(delta)) | (TimeFormat::Notime, Some(delta)) => {
+                (TimeFormat::Delta | TimeFormat::Notime | TimeFormat::Reltime, Some(delta)) => {
                     print!("[{delta}] ")
                 }
                 (TimeFormat::Reltime, _) => {
@@ -613,7 +622,29 @@ fn unescape_message(msg: &str) -> String {
         out.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    escape_unprintable(&out)
+}
+
+/// Keep bytes that are not valid UTF-8, and control characters other than TAB,
+/// escaped as `\xNN`.
+fn escape_unprintable(bytes: &[u8]) -> String {
+    let mut res = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if c.is_control() && c != '\t' {
+                let mut buf = [0; 4];
+                for b in c.encode_utf8(&mut buf).bytes() {
+                    res.push_str(&format!("\\x{b:02x}"));
+                }
+            } else {
+                res.push(c);
+            }
+        }
+        for b in chunk.invalid() {
+            res.push_str(&format!("\\x{b:02x}"));
+        }
+    }
+    res
 }
 
 fn record_regex() -> &'static Regex {
