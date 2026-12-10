@@ -3,12 +3,15 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use clap::{crate_version, Arg, ArgAction, ArgGroup, Command};
+use clap::{crate_version, Arg, ArgAction, Command};
 #[cfg(target_os = "linux")]
 use std::{fs::File, io, os::fd::AsRawFd};
-#[cfg(target_os = "linux")]
-use uucore::{error::UIoError, libc};
 use uucore::{error::UResult, format_usage, help_about, help_usage};
+#[cfg(target_os = "linux")]
+use uucore::{
+    error::{strip_errno, USimpleError},
+    libc,
+};
 
 const ABOUT: &str = help_about!("fsfreeze.md");
 const USAGE: &str = help_usage!("fsfreeze.md");
@@ -17,25 +20,63 @@ const USAGE: &str = help_usage!("fsfreeze.md");
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let matches: clap::ArgMatches = uu_app().try_get_matches_from(args)?;
-    let mountpoint = matches.get_one::<String>("mountpoint").unwrap();
-    let file = File::open(mountpoint)?;
-    let metadata = file.metadata()?;
+    let (freeze, unfreeze) = (matches.get_flag("freeze"), matches.get_flag("unfreeze"));
+    if freeze && unfreeze {
+        return Err(USimpleError::new(
+            1,
+            "mutually exclusive arguments: --freeze --unfreeze",
+        ));
+    }
+    if !freeze && !unfreeze {
+        return Err(USimpleError::new(
+            1,
+            "neither --freeze or --unfreeze specified",
+        ));
+    }
+    let mountpoints: Vec<&String> = matches
+        .get_many::<String>("mountpoint")
+        .map(|values| values.collect())
+        .unwrap_or_default();
+    let mountpoint = match mountpoints.as_slice() {
+        [] => return Err(USimpleError::new(1, "no filename specified")),
+        [mountpoint] => *mountpoint,
+        _ => {
+            return Err(USimpleError::new(
+                1,
+                format!(
+                    "unexpected number of arguments\nTry '{} --help' for more information.",
+                    uucore::util_name()
+                ),
+            ))
+        }
+    };
+    let file = File::open(mountpoint).map_err(|e| {
+        USimpleError::new(1, format!("cannot open {mountpoint}: {}", strip_errno(&e)))
+    })?;
+    let metadata = file
+        .metadata()
+        .map_err(|e| USimpleError::new(1, format!("{mountpoint}: {}", strip_errno(&e))))?;
     if !metadata.is_dir() {
-        return Err(UIoError::new(io::ErrorKind::InvalidData, "not a directory"));
+        return Err(USimpleError::new(
+            1,
+            format!("{mountpoint}: is not a directory"),
+        ));
     }
 
-    let (op_name, op_code) = if matches.get_flag("freeze") {
+    let (op_name, op_code) = if freeze {
         ("freeze", linux_raw_sys::ioctl::FIFREEZE)
     } else {
         ("unfreeze", linux_raw_sys::ioctl::FITHAW)
     };
 
     if unsafe { libc::ioctl(file.as_raw_fd(), op_code.into(), 0) } < 0 {
-        uucore::show_error!(
-            "failed to {} the filesystem: {}",
-            op_name,
-            UIoError::from(io::Error::last_os_error())
-        );
+        return Err(USimpleError::new(
+            1,
+            format!(
+                "{mountpoint}: {op_name} failed: {}",
+                strip_errno(&io::Error::last_os_error())
+            ),
+        ));
     }
     Ok(())
 }
@@ -51,25 +92,22 @@ pub fn uu_app() -> Command {
                 .short('f')
                 .long("freeze")
                 .help("freeze the filesystem")
-                .action(ArgAction::SetTrue),
+                .action(ArgAction::SetTrue)
+                .overrides_with("freeze"),
         )
         .arg(
             Arg::new("unfreeze")
                 .short('u')
                 .long("unfreeze")
                 .help("unfreeze the filesystem")
-                .action(ArgAction::SetTrue),
+                .action(ArgAction::SetTrue)
+                .overrides_with("unfreeze"),
         )
         .arg(
             Arg::new("mountpoint")
                 .help("mountpoint of the filesystem")
-                .required(true)
-                .action(ArgAction::Set),
-        )
-        .group(
-            ArgGroup::new("action")
-                .required(true)
-                .args(["freeze", "unfreeze"]),
+                .num_args(0..)
+                .action(ArgAction::Append),
         )
 }
 

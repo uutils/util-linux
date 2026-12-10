@@ -10,30 +10,57 @@ fn test_invalid_arg() {
     new_ucmd!().arg("--definitely-invalid").fails().code_is(1);
 }
 
-#[test]
-fn test_operations_mutually_exclusive() {
-    new_ucmd!()
-        .arg("--freeze")
-        .arg("--unfreeze")
-        .arg("/foo")
-        .fails()
-        .code_is(1)
-        .stderr_contains("the argument '--freeze' cannot be used with '--unfreeze'");
-}
-
 #[cfg(target_os = "linux")]
 mod linux {
 
     use uutests::new_ucmd;
 
     #[test]
-    fn test_fails_on_non_existing_path() {
+    fn test_operations_mutually_exclusive() {
+        for args in [vec!["-f", "-u"], vec!["--freeze", "--unfreeze", "/foo"]] {
+            new_ucmd!()
+                .args(&args)
+                .fails()
+                .code_is(1)
+                .stderr_only("fsfreeze: mutually exclusive arguments: --freeze --unfreeze\n");
+        }
+    }
+
+    #[test]
+    fn test_missing_operation_or_operand() {
         new_ucmd!()
-            .arg("--unfreeze")
-            .arg("/non/existing")
             .fails()
             .code_is(1)
-            .stderr_contains("No such file or directory");
+            .stderr_only("fsfreeze: neither --freeze or --unfreeze specified\n");
+        new_ucmd!()
+            .arg("/tmp")
+            .fails()
+            .code_is(1)
+            .stderr_only("fsfreeze: neither --freeze or --unfreeze specified\n");
+        new_ucmd!()
+            .arg("-f")
+            .fails()
+            .code_is(1)
+            .stderr_only("fsfreeze: no filename specified\n");
+        new_ucmd!()
+            .args(&["-u", "/tmp", "/tmp"])
+            .fails()
+            .code_is(1)
+            .stderr_only(
+                "fsfreeze: unexpected number of arguments\nTry 'fsfreeze --help' for more information.\n",
+            );
+    }
+
+    #[test]
+    fn test_fails_on_non_existing_path() {
+        for option in ["-u", "-f", "-u -u"] {
+            new_ucmd!()
+                .args(&option.split(' ').collect::<Vec<_>>())
+                .arg("/non/existing")
+                .fails()
+                .code_is(1)
+                .stderr_only("fsfreeze: cannot open /non/existing: No such file or directory\n");
+        }
     }
 
     #[test]
@@ -43,7 +70,7 @@ mod linux {
             .arg("/dev/null")
             .fails()
             .code_is(1)
-            .stderr_contains("not a directory");
+            .stderr_only("fsfreeze: /dev/null: is not a directory\n");
     }
 }
 
