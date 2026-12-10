@@ -20,3 +20,36 @@ fn test_column_headers() {
         ["COMMAND", "PID", "TYPE", "SIZE", "MODE", "M", "START", "END", "PATH"]
     );
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_repeated_options_last_wins() {
+    new_ucmd!()
+        .args(&["-o", "PID", "-o", "TYPE", "-p", "1", "-p", "0"])
+        .succeeds()
+        .stdout_contains("TYPE")
+        .stdout_does_not_contain("PID");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_operands_are_ignored() {
+    new_ucmd!().args(&["-n", "operand"]).succeeds();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_pid_parsing() {
+    new_ucmd!().args(&["-p", " 1"]).succeeds();
+    new_ucmd!().args(&["-p", "-1"]).succeeds();
+    new_ucmd!()
+        .args(&["-p", "1x"])
+        .fails()
+        .code_is(1)
+        .stderr_contains("invalid PID argument: '1x'");
+    new_ucmd!()
+        .args(&["-p", "99999999999"])
+        .fails()
+        .code_is(1)
+        .stderr_contains("Numerical result out of range");
+}

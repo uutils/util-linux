@@ -26,8 +26,11 @@ use std::path::Path;
 use std::ptr;
 use std::str::FromStr;
 
-use clap::{Arg, ArgAction, ArgMatches, Command, crate_version, value_parser};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use clap::{Arg, ArgAction, ArgMatches, Command, crate_version};
+use uucore::{
+    error::{UResult, USimpleError},
+    format_usage, help_about, help_usage,
+};
 
 #[cfg(target_os = "linux")]
 use crate::column::{ColumnInfo, OutputColumns};
@@ -120,6 +123,7 @@ pub fn uu_app() -> Command {
                 .long(options::OUTPUT)
                 .value_name(options::LIST)
                 .value_parser(OutputColumns::from_str)
+                .overrides_with(options::OUTPUT)
                 .action(ArgAction::Set)
                 .help("output columns (see --list-columns)"),
         )
@@ -134,8 +138,8 @@ pub fn uu_app() -> Command {
                 .short('p')
                 .long(options::PID)
                 .value_name(options::PID)
-                .value_parser(value_parser!(pid_t))
-                .action(ArgAction::Set)
+                .allow_hyphen_values(true)
+                .overrides_with(options::PID)
                 .help("display only locks held by this process"),
         )
         .arg(
@@ -144,6 +148,13 @@ pub fn uu_app() -> Command {
                 .long(options::NO_TRUNCATE)
                 .action(ArgAction::SetTrue)
                 .help("don't truncate text in columns"),
+        )
+        .arg(
+            // the reference accepts and ignores operands
+            Arg::new("operands")
+                .num_args(0..)
+                .hide(true)
+                .action(ArgAction::Append),
         )
         .arg(
             Arg::new(options::RAW)
@@ -155,9 +166,38 @@ pub fn uu_app() -> Command {
         )
 }
 
+/// Parses a PID like strtol: leading blanks, an optional sign, then digits
+/// only; `0` means no filtering.
+fn parse_pid(value: &str) -> UResult<pid_t> {
+    let invalid = |reason: &str| {
+        let suffix = if reason.is_empty() {
+            String::new()
+        } else {
+            format!(": {reason}")
+        };
+        USimpleError::new(1, format!("invalid PID argument: '{value}'{suffix}"))
+    };
+    let trimmed = value.trim_start_matches(|c| matches!(c, ' ' | '\t'..='\r'));
+    let (negative, digits) = match trimmed.as_bytes().first() {
+        Some(b'-') => (true, &trimmed[1..]),
+        Some(b'+') => (false, &trimmed[1..]),
+        _ => (false, trimmed),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid(""));
+    }
+    let magnitude = digits.parse::<i64>().unwrap_or(i64::MAX);
+    let number = if negative { -magnitude } else { magnitude };
+    pid_t::try_from(number).map_err(|_| invalid("Numerical result out of range"))
+}
+
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let args = uu_app().try_get_matches_from_mut(args)?;
+    let target_pid = args
+        .get_one::<String>(options::PID)
+        .map(|value| parse_pid(value))
+        .transpose()?;
 
     let output_mode = OutputMode::from(&args);
 
@@ -166,7 +206,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         return Ok(());
     }
 
-    lslocks(&args, output_mode).map_err(From::from)
+    lslocks(&args, output_mode, target_pid).map_err(From::from)
 }
 
 // The Linux implementation resides in `crate::column`.
@@ -184,7 +224,11 @@ impl FromStr for OutputColumns {
 }
 
 #[cfg(target_os = "linux")]
-fn lslocks(args: &ArgMatches, output_mode: OutputMode) -> Result<(), LsLocksError> {
+fn lslocks(
+    args: &ArgMatches,
+    output_mode: OutputMode,
+    target_pid: Option<pid_t>,
+) -> Result<(), LsLocksError> {
     let columns = collect_output_columns(args)?;
 
     let in_bytes = args.get_flag(options::BYTES);
@@ -205,8 +249,6 @@ fn lslocks(args: &ArgMatches, output_mode: OutputMode) -> Result<(), LsLocksErro
             proc_locks.push(lock);
         }
     }
-
-    let target_pid = args.get_one::<pid_t>(options::PID).copied();
 
     fill_table(
         output_mode,
@@ -441,11 +483,9 @@ fn fill_table(
 ) -> Result<(), LsLocksError> {
     use std::os::unix::ffi::OsStrExt;
 
-    for proc_lock in proc_locks
-        .iter()
-        .rev()
-        .filter(|lock| target_pid.is_none_or(|target_pid| lock.process_id == target_pid))
-    {
+    for proc_lock in proc_locks.iter().rev().filter(|lock| {
+        target_pid.is_none_or(|target_pid| target_pid == 0 || lock.process_id == target_pid)
+    }) {
         let mut line = table.new_line(None)?;
 
         for (cell_index, &column) in columns.iter().enumerate() {
