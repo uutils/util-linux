@@ -5,6 +5,12 @@
 
 use uutests::{new_ucmd, util::TestScenario};
 
+// The reason an open fails is worded by the operating system.
+#[cfg(not(windows))]
+const NOT_FOUND: &str = "No such file or directory";
+#[cfg(windows)]
+const NOT_FOUND: &str = "The system cannot find the file specified.";
+
 #[test]
 fn test_invalid_arg() {
     new_ucmd!().arg("--definitely-invalid").fails().code_is(1);
@@ -235,7 +241,7 @@ fn test_hexdump_open_error() {
         .args(&["-C", "valid1.txt", "nonexistent.txt", "valid2.txt"])
         .fails()
         .code_is(1)
-        .stderr_contains("nonexistent.txt: No such file or directory\n")
+        .stderr_contains(format!("nonexistent.txt: {NOT_FOUND}\n"))
         .stdout_is(
             "00000000  41 42 43 44 45 46                                 |ABCDEF|\n00000006\n",
         );
@@ -265,8 +271,8 @@ fn test_hexdump_all_files_nonexistent() {
         .args(&["missing1.txt", "missing2.txt"])
         .fails()
         .code_is(1)
-        .stderr_contains("missing1.txt: No such file or directory\n")
-        .stderr_contains("missing2.txt: No such file or directory\n")
+        .stderr_contains(format!("missing1.txt: {NOT_FOUND}\n"))
+        .stderr_contains(format!("missing2.txt: {NOT_FOUND}\n"))
         .stderr_contains("all input file arguments failed");
 }
 
@@ -375,8 +381,9 @@ fn test_hexdump_number_syntax() {
         (" 16", "0000010\n"),
         ("020", "0000010\n"),
     ] {
-        let input = "A".repeat(16);
-        let result = new_ucmd!().args(&["-s", arg]).pipe_in(input).succeeds();
+        let scene = TestScenario::new("hexdump");
+        scene.fixtures.write("input", &"A".repeat(16));
+        let result = scene.ucmd().args(&["-s", arg, "input"]).succeeds();
         assert!(result.stdout_str().ends_with(expected), "{arg}");
     }
 }
@@ -405,9 +412,11 @@ fn test_hexdump_rejects_bad_numbers() {
 
 #[test]
 fn test_hexdump_last_skip_and_length_win() {
-    new_ucmd!()
-        .args(&["-n", "3", "-n", "4", "-s", "1", "-s", "2"])
-        .pipe_in("abcdefgh")
+    let scene = TestScenario::new("hexdump");
+    scene.fixtures.write("input", "abcdefgh");
+    scene
+        .ucmd()
+        .args(&["-n", "3", "-n", "4", "-s", "1", "-s", "2", "input"])
         .succeeds()
         .stdout_is("0000002 6463 6665                              \n0000006\n");
 }
@@ -419,28 +428,32 @@ fn test_hexdump_skip_with_missing_file_prints_no_offset() {
         .fails()
         .code_is(1)
         .stdout_is("")
-        .stderr_contains("missing.txt: No such file or directory");
+        .stderr_contains(format!("missing.txt: {NOT_FOUND}"));
 }
 
 #[test]
 fn test_hexdump_hex_digit_b_is_not_a_suffix() {
-    new_ucmd!()
-        .args(&["-s", "0x1b"])
-        .pipe_in("A".repeat(27))
+    let scene = TestScenario::new("hexdump");
+    scene.fixtures.write("input", &"A".repeat(27));
+    scene
+        .ucmd()
+        .args(&["-s", "0x1b", "input"])
         .succeeds()
         .stdout_is("000001b\n");
 }
 
 #[test]
 fn test_hexdump_unit_spellings() {
+    let scene = TestScenario::new("hexdump");
+    scene.fixtures.write("input", &"A".repeat(2048));
     for (arg, end) in [
         ("1kb", "00003e8"),
         ("1Kib", "0000400"),
         ("0x1kb", "00003e8"),
     ] {
-        new_ucmd!()
-            .args(&["-s", arg])
-            .pipe_in("A".repeat(2048))
+        scene
+            .ucmd()
+            .args(&["-s", arg, "input"])
             .succeeds()
             .stdout_str()
             .starts_with(end)
