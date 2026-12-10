@@ -235,3 +235,23 @@ fn test_timestamp_format_iso_offset_sign() {
             .stdout_contains(format!("last.input.1 begins {time}"));
     }
 }
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos")))]
+fn test_unknown_time_format_fails() {
+    new_ucmd!()
+        .args(&["--time-format=bogus", "-f", "/dev/null"])
+        .fails()
+        .code_is(1)
+        .stderr_is("last: unknown time format: bogus\n");
+}
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos")))]
+fn test_missing_file_is_named() {
+    new_ucmd!()
+        .args(&["-f", "/non/existing/wtmp"])
+        .fails()
+        .code_is(1)
+        .stderr_is("last: cannot open /non/existing/wtmp: No such file or directory\n");
+}
