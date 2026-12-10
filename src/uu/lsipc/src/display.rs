@@ -336,17 +336,27 @@ pub(crate) fn new_table(
 }
 
 pub(crate) fn print_pretty_table(table: &Table) -> Result<(), LsIpcError> {
-    let line = table.line(0)?;
+    // nothing to show when the id was not found
+    let Ok(line) = table.line(0) else {
+        return Ok(());
+    };
 
-    for (cell_index, _column) in table.column_iter(IterDirection::Forward)?.enumerate() {
+    for (cell_index, column) in table.column_iter(IterDirection::Forward)?.enumerate() {
+        let column = column?;
         if let Some(dstr) = line
             .cell(cell_index)?
             .data_as_c_str()
-            .filter(|&s| !s.is_empty())
             .map(CStr::to_bytes)
             .and_then(|b| std::str::from_utf8(b).ok())
         {
-            let title = crate::column::COLUMN_INFOS[cell_index].title;
+            // the title belongs to the column, whatever its position
+            let Some(info) = column
+                .name()
+                .and_then(|name| crate::column::COLUMN_INFOS.iter().find(|c| c.id == name))
+            else {
+                continue;
+            };
+            let title = info.title;
             println!("{title}:{}{dstr: <36}", " ".repeat(35 - title.len()));
         }
     }

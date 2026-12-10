@@ -1,0 +1,44 @@
+// This file is part of the uutils util-linux package.
+//
+// For the full copyright and license information, please view the LICENSE
+// file that was distributed with this source code.
+
+#[cfg(target_os = "linux")]
+use uutests::new_ucmd;
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_default_shows_the_limits() {
+    let res = new_ucmd!().succeeds();
+    let stdout = res.no_stderr().stdout_str();
+    let header: Vec<_> = stdout.lines().next().unwrap().split_whitespace().collect();
+    assert_eq!(header, ["RESOURCE", "DESCRIPTION", "LIMIT", "USED", "USE%"]);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_unknown_id() {
+    new_ucmd!()
+        .args(&["-m", "-i", "2147483647"])
+        .succeeds()
+        .no_stdout()
+        .stderr_is("lsipc: id 2147483647 not found\n");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_pretty_titles_follow_the_columns() {
+    let id = unsafe { libc::shmget(libc::IPC_PRIVATE, 4096, libc::IPC_CREAT | 0o600) };
+    if id < 0 {
+        return;
+    }
+    let id_text = id.to_string();
+    let res = new_ucmd!().args(&["-m", "-i", &id_text]).succeeds();
+    let stdout = res.no_stderr().stdout_str().to_owned();
+    assert!(stdout.contains("Segment size:"), "{stdout}");
+    assert!(!stdout.contains("Messages:"), "{stdout}");
+    new_ucmd!().args(&["-m"]).succeeds().no_stderr();
+    unsafe {
+        libc::shmctl(id, libc::IPC_RMID, std::ptr::null_mut());
+    }
+}

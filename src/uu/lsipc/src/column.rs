@@ -245,7 +245,10 @@ pub(crate) fn filter_defaults(
         columns.extend(default::SEMAPHORES);
     }
 
-    if args.get_flag(crate::options::GLOBAL) {
+    let no_resource = !(args.get_flag(crate::options::QUEUES)
+        || args.get_flag(crate::options::SHMEMS)
+        || args.get_flag(crate::options::SEMAPHORES));
+    if args.get_flag(crate::options::GLOBAL) || no_resource {
         columns.extend(default::GLOBAL);
     }
 

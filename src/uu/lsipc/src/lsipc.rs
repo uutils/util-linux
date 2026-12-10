@@ -299,7 +299,12 @@ fn lsipc(
         table.new_column(column.id, column.width_hint, flags)?;
     }
 
-    let print_global = args.get_flag(options::GLOBAL);
+    let queues = args.get_flag(options::QUEUES);
+    let shmems = args.get_flag(options::SHMEMS);
+    let semaphores = args.get_flag(options::SEMAPHORES);
+
+    // without a resource, the system limits are shown
+    let print_global = args.get_flag(options::GLOBAL) || !(queues || shmems || semaphores);
 
     if print_global {
         table.set_name(c"ipclimits")?;
@@ -315,10 +320,6 @@ fn lsipc(
         &mut smartcols::Table,
         Option<c_uint>,
     ) -> Result<(), LsIpcError>;
-
-    let queues = args.get_flag(options::QUEUES);
-    let shmems = args.get_flag(options::SHMEMS);
-    let semaphores = args.get_flag(options::SEMAPHORES);
 
     let config_list: [(bool, GlobalProc, DescribeProc); 3] = [
         (queues, message_queue::print_global, message_queue::describe),
