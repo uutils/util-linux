@@ -3,7 +3,7 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use clap::{builder::PossibleValuesParser, crate_version, Arg, ArgAction, ArgMatches, Command};
+use clap::{crate_version, Arg, ArgAction, ArgMatches, Command};
 #[cfg(target_family = "unix")]
 use uucore::error::{set_exit_code, UIoError, USimpleError};
 use uucore::{error::UResult, format_usage, help_about, help_usage};
@@ -12,7 +12,7 @@ const ABOUT: &str = help_about!("mesg.md");
 const USAGE: &str = help_usage!("mesg.md");
 
 #[cfg(target_family = "unix")]
-pub fn do_mesg(matches: &ArgMatches) -> UResult<()> {
+pub fn do_mesg(matches: &ArgMatches, enable: Option<&str>) -> UResult<()> {
     use nix::sys::stat::{fchmod, fstat, Mode};
     use std::io;
     use std::{io::IsTerminal, os::fd::AsFd};
@@ -24,11 +24,10 @@ pub fn do_mesg(matches: &ArgMatches) -> UResult<()> {
     ] {
         if fd.is_terminal() {
             let st = fstat(fd.as_fd()).map_err(|e| USimpleError::new(1, e.desc()))?;
-            if let Some(enable) = matches.get_one::<String>("enable") {
-                // 'mesg y' on the GNU version seems to only modify the group write bit,
-                // but 'mesg n' modifies both group and others write bits.
+            if let Some(enable) = enable {
+                // Both the group and the others write bits are changed.
                 let new_mode = if enable == "y" {
-                    st.st_mode | 0o020
+                    st.st_mode | 0o022
                 } else {
                     st.st_mode & !0o022
                 };
@@ -58,11 +57,33 @@ pub fn do_mesg(matches: &ArgMatches) -> UResult<()> {
     ))
 }
 
+/// Like the reference, only the first letter of the argument matters, in
+/// either case, and anything after the first argument is ignored.
+#[cfg(target_family = "unix")]
+fn parse_enable(matches: &ArgMatches) -> UResult<Option<&'static str>> {
+    match matches.get_one::<String>("enable") {
+        None => Ok(None),
+        Some(arg) => match arg.chars().next() {
+            Some('y' | 'Y') => Ok(Some("y")),
+            Some('n' | 'N') => Ok(Some("n")),
+            _ => Err(USimpleError::new(
+                1,
+                format!(
+                    "invalid argument: {arg}\nTry '{} --help' for more information.",
+                    uucore::util_name()
+                ),
+            )),
+        },
+    }
+}
+
 #[cfg(target_family = "unix")]
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let matches = uu_app().try_get_matches_from(args)?;
-    if let Err(e) = do_mesg(&matches) {
+    let enable = parse_enable(&matches)?;
+    if let Err(e) = do_mesg(&matches, enable) {
+        // A bad argument is a usage error (1), a terminal problem is 2.
         set_exit_code(2);
         uucore::show_error!("{}", e);
     };
@@ -96,7 +117,7 @@ pub fn uu_app() -> Command {
         .arg(
             Arg::new("enable")
                 .help("Whether to allow or disallow messages")
-                .value_parser(PossibleValuesParser::new(["y", "n"]))
-                .action(ArgAction::Set),
+                .num_args(0..)
+                .action(ArgAction::Append),
         )
 }
