@@ -3,6 +3,8 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
+use std::io::Write;
+
 use clap::{crate_version, Arg, Command};
 use uucore::error::{set_exit_code, UResult, USimpleError};
 use uucore::{format_usage, help_about, help_usage};
@@ -49,22 +51,6 @@ fn parse_long(arg: &str) -> Option<i64> {
 }
 
 #[cfg(unix)]
-fn errno_location() -> *mut libc::c_int {
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "emscripten"))]
-    unsafe {
-        libc::__errno_location()
-    }
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    unsafe {
-        libc::__error()
-    }
-    #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
-    unsafe {
-        libc::__errno()
-    }
-}
-
-#[cfg(unix)]
 fn get_priority(who: Who, id: u32) -> Result<i32, std::io::Error> {
     let which = match who {
         Who::Process => libc::PRIO_PROCESS,
@@ -72,14 +58,12 @@ fn get_priority(who: Who, id: u32) -> Result<i32, std::io::Error> {
         Who::User => libc::PRIO_USER,
     };
     // -1 is a valid priority, so errno is the only way to tell an error
-    unsafe {
-        *errno_location() = 0;
-        let priority = libc::getpriority(which as _, id as _);
-        if priority == -1 && *errno_location() != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(priority)
+    errno::set_errno(errno::Errno(0));
+    let priority = unsafe { libc::getpriority(which as _, id as _) };
+    if priority == -1 && errno::errno().0 != 0 {
+        return Err(std::io::Error::last_os_error());
     }
+    Ok(priority)
 }
 
 #[cfg(unix)]
@@ -124,7 +108,7 @@ fn donice(who: Who, id: u32, priority: i32, relative: bool) -> bool {
         }
     };
     let new = if relative {
-        old.saturating_add(priority)
+        old.wrapping_add(priority)
     } else {
         priority
     }
@@ -134,10 +118,11 @@ fn donice(who: Who, id: u32, priority: i32, relative: bool) -> bool {
         return false;
     }
     match get_priority(who, id) {
-        Ok(new) => {
-            println!("{id} ({name}) old priority {old}, new priority {new}");
-            true
-        }
+        Ok(new) => writeln!(
+            std::io::stdout(),
+            "{id} ({name}) old priority {old}, new priority {new}"
+        )
+        .is_ok(),
         Err(e) => {
             uucore::show_error!("failed to get priority for {id} ({name}): {}", strerror(&e));
             false
@@ -182,8 +167,13 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 uu_app().print_help()?;
                 return Ok(());
             }
-            "-V" | "--version" => {
-                println!("{} {}", uucore::util_name(), crate_version!());
+            "-V" | "-v" | "--version" => {
+                writeln!(
+                    std::io::stdout(),
+                    "{} {}",
+                    uucore::util_name(),
+                    crate_version!()
+                )?;
                 return Ok(());
             }
             _ => {}
