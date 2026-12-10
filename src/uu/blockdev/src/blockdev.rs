@@ -196,11 +196,56 @@ mod linux {
     use crate::*;
     use std::{fs::File, io, os::fd::AsRawFd};
     use std::{io::Read, os::unix::fs::MetadataExt, path::Path};
-    use uucore::{error::UIoError, libc};
+    use uucore::libc;
+
+    /// The text of an I/O error without the " (os error N)" suffix Rust adds.
+    pub fn strerror(err: &io::Error) -> String {
+        let text = err.to_string();
+        text.split(" (os error").next().unwrap_or(&text).to_string()
+    }
+
+    /// Opens a device, naming it in the error like util-linux does.
+    pub fn open_device(path: &str) -> UResult<File> {
+        File::open(path)
+            .map_err(|e| USimpleError::new(1, format!("cannot open {path}: {}", strerror(&e))))
+    }
+
+    fn ioctl_name(ioctl_code: u32) -> &'static str {
+        match ioctl_code {
+            BLKFLSBUF => "BLKFLSBUF",
+            BLKALIGNOFF => "BLKALIGNOFF",
+            BLKBSZGET => "BLKBSZGET",
+            BLKBSZSET => "BLKBSZSET",
+            BLKDISCARDZEROES => "BLKDISCARDZEROES",
+            BLKFRAGET => "BLKFRAGET",
+            BLKFRASET => "BLKFRASET",
+            BLKIOMIN => "BLKIOMIN",
+            BLKIOOPT => "BLKIOOPT",
+            BLKSECTGET => "BLKSECTGET",
+            BLKPBSZGET => "BLKPBSZGET",
+            BLKRAGET => "BLKRAGET",
+            BLKRASET => "BLKRASET",
+            BLKROGET => "BLKROGET",
+            BLKROSET => "BLKROSET",
+            BLKGETSIZE64 => "BLKGETSIZE64",
+            BLKGETSIZE => "BLKGETSIZE",
+            BLKSSZGET => "BLKSSZGET",
+            BLKRRPART => "BLKRRPART",
+            _ => "ioctl",
+        }
+    }
 
     unsafe fn uu_ioctl<T>(device_file: &File, ioctl_code: u32, input: T) -> UResult<()> {
         if libc::ioctl(device_file.as_raw_fd(), ioctl_code.into(), input) < 0 {
-            Err(Box::new(UIoError::from(io::Error::last_os_error())))
+            let err = io::Error::last_os_error();
+            Err(USimpleError::new(
+                1,
+                format!(
+                    "ioctl error on {}: {}",
+                    ioctl_name(ioctl_code),
+                    strerror(&err)
+                ),
+            ))
         } else {
             Ok(())
         }
@@ -245,7 +290,7 @@ mod linux {
     }
 
     pub fn do_report(device_path: &str) -> UResult<()> {
-        let device_file = File::open(device_path)?;
+        let device_file = open_device(device_path)?;
         let partition_offset = get_partition_offset(&device_file)?;
         let report_ioctls = &["getro", "getra", "getss", "getbsz", "getsize64"];
         let ioctl_values = report_ioctls
@@ -259,6 +304,7 @@ mod linux {
                     unreachable!()
                 };
                 unsafe { get_ioctl_attribute(&device_file, *ioctl_code, *ioctl_type) }
+                    .map_err(|_| USimpleError::new(1, format!("ioctl error on {device_path}")))
             })
             .collect::<Result<Vec<u64>, _>>()?;
         println!(
@@ -284,7 +330,15 @@ mod linux {
     ) -> UResult<()> {
         match ioctl_action {
             IoctlCommand::GetAttribute(ioctl_type) => {
-                let ret = unsafe { get_ioctl_attribute(device, ioctl_code, *ioctl_type)? };
+                let ret = unsafe { get_ioctl_attribute(device, ioctl_code, *ioctl_type) }.map_err(
+                    |e| {
+                        if matches!(ioctl_type, IoctlArgType::U64Sectors) {
+                            USimpleError::new(1, "could not get device size")
+                        } else {
+                            e
+                        }
+                    },
+                )?;
                 if verbose {
                     println!("{name}: {ret}");
                 } else {
@@ -314,8 +368,6 @@ use linux::*;
 #[cfg(target_os = "linux")]
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
-    use std::fs::File;
-
     let matches: clap::ArgMatches = uu_app().try_get_matches_from(args)?;
     let devices = matches
         .get_many::<String>("devices")
@@ -323,8 +375,12 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     if matches.get_flag("report") {
         println!("RO    RA   SSZ   BSZ        StartSec            Size   Device");
+        // Like util-linux, a device that cannot be reported is named on
+        // stderr and does not change the exit status.
         for device_path in devices {
-            uucore::show_if_err!(do_report(device_path));
+            if let Err(e) = do_report(device_path) {
+                eprintln!("{}: {e}", uucore::util_name());
+            }
         }
         Ok(())
     } else {
@@ -344,7 +400,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
         for device_path in devices {
             let mut verbose = false;
-            let device_file = File::open(device_path)?;
+            let device_file = open_device(device_path)?;
             for (operation, value) in operations.values() {
                 match operation {
                     BlockdevCommand::SetVerbosity(true) => verbose = true,
