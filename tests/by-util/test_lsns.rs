@@ -267,15 +267,20 @@ fn test_json_output() {
     let stdout = result.stdout_str();
     assert!(stdout.starts_with("{\n   \"namespaces\": [\n"));
     // ns, nprocs and pid are numbers, type and user are strings
-    assert!(regex::Regex::new(r#""ns": \d+,\n\s+"type": "net",\n\s+"nprocs": \d+,\n\s+"pid": \d+,"#)
-        .unwrap()
-        .is_match(stdout));
+    assert!(regex::Regex::new(
+        r#""ns": \d+,\n\s+"type": "net",\n\s+"nprocs": \d+,\n\s+"pid": \d+,"#
+    )
+    .unwrap()
+    .is_match(stdout));
 }
 
 #[test]
 #[cfg(target_os = "linux")]
 fn test_list_output_is_the_default() {
-    let default = new_ucmd!().args(&["-t", "net"]).succeeds().stdout_move_str();
+    let default = new_ucmd!()
+        .args(&["-t", "net"])
+        .succeeds()
+        .stdout_move_str();
     let list = new_ucmd!()
         .args(&["-l", "-t", "net"])
         .succeeds()
