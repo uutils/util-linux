@@ -89,6 +89,15 @@ fn test_invalid_argument_message() {
 
 #[test]
 #[cfg(target_family = "unix")]
+fn test_repeated_verbose() {
+    let (result, _) = on_pty(0o620, &["-v", "-v", "y"]);
+    result
+        .success()
+        .stdout_is("write access to your terminal is allowed\n");
+}
+
+#[test]
+#[cfg(target_family = "unix")]
 fn test_verbose_and_query() {
     let (result, _) = on_pty(0o620, &["-v", "y"]);
     result

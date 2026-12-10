@@ -112,7 +112,8 @@ pub fn uu_app() -> Command {
                 .short('v')
                 .long("verbose")
                 .help("Explain what is being done")
-                .action(ArgAction::SetTrue),
+                .action(ArgAction::SetTrue)
+                .overrides_with("verbose"),
         )
         .arg(
             Arg::new("enable")
