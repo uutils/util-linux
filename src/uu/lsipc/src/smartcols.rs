@@ -9,13 +9,13 @@ use std::{io, mem, ptr};
 
 use smartcols_sys::{
     SCOLS_ITER_BACKWARD, SCOLS_ITER_FORWARD, libscols_cell, libscols_column, libscols_iter,
-    libscols_line, libscols_table, scols_cell_get_data, scols_free_iter, scols_init_debug,
-    scols_line_get_cell, scols_line_get_userdata, scols_line_set_data, scols_line_set_userdata,
-    scols_new_iter, scols_new_table, scols_print_table, scols_table_enable_export,
-    scols_table_enable_json, scols_table_enable_noheadings, scols_table_enable_raw,
-    scols_table_enable_shellvar, scols_table_get_line, scols_table_new_column,
-    scols_table_new_line, scols_table_next_column, scols_table_set_column_separator,
-    scols_table_set_name, scols_unref_table,
+    libscols_line, libscols_table, scols_cell_get_data, scols_column_get_name, scols_free_iter,
+    scols_init_debug, scols_line_get_cell, scols_line_get_userdata, scols_line_set_data,
+    scols_line_set_userdata, scols_new_iter, scols_new_table, scols_print_table,
+    scols_table_enable_export, scols_table_enable_json, scols_table_enable_noheadings,
+    scols_table_enable_raw, scols_table_enable_shellvar, scols_table_get_line,
+    scols_table_new_column, scols_table_new_line, scols_table_next_column,
+    scols_table_set_column_separator, scols_table_set_name, scols_unref_table,
 };
 
 use crate::errors::LsIpcError;
@@ -176,6 +176,15 @@ pub(crate) struct ColumnRef(NonNull<libscols_column>);
 
 #[repr(transparent)]
 pub(crate) struct CellRef(NonNull<libscols_cell>);
+
+impl ColumnRef {
+    pub(crate) fn name(&self) -> Option<&CStr> {
+        unsafe {
+            let name_ptr = scols_column_get_name(self.0.as_ptr());
+            (!name_ptr.is_null()).then(|| CStr::from_ptr(name_ptr))
+        }
+    }
+}
 
 impl CellRef {
     pub(crate) fn data_as_c_str(&self) -> Option<&CStr> {

@@ -394,7 +394,7 @@ pub(crate) fn describe(
     if let Some(id) = id
         && sys_v_ipc.0.len() != 1
     {
-        eprintln!("id {id} not found");
+        eprintln!("lsipc: id {id} not found");
         return Ok(());
     }
 
@@ -420,7 +420,8 @@ pub(crate) fn describe(
                 b"CTIME" => format_time(time_format, &now, entry.ctime)?.map(Cow::Owned),
                 b"ATTACH" => format_time(time_format, &now, entry.atime)?.map(Cow::Owned),
                 b"DETACH" => format_time(time_format, &now, entry.dtime)?.map(Cow::Owned),
-                b"COMMAND" => pid_command_line(entry.cpid).map(Cow::Owned).map(Some)?,
+                // the process may be gone: the column is then empty
+                b"COMMAND" => pid_command_line(entry.cpid).ok().map(Cow::Owned),
                 b"STATUS" => Some(Cow::Owned(CString::new(entry.status_desc()).unwrap())),
                 b"SIZE" => describe_size(entry.segsz, args.get_flag(crate::options::BYTES)),
                 b"OWNER" => describe_owner(&mut users, entry.uid),
