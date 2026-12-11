@@ -4,6 +4,7 @@ version = "0.0.1"
 edition = "2021"
 
 [dependencies]
+uucore_procs = { workspace = true }
 uucore = { workspace = true }
 libc = { workspace = true }
 clap = { workspace = true }

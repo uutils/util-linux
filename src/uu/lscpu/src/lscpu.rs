@@ -8,7 +8,8 @@ use regex::RegexBuilder;
 use serde::Serialize;
 use std::{cmp, collections::HashMap, fs, path::PathBuf};
 use sysfs::CacheSize;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
+use uucore_procs::{help_about, help_usage};
 
 mod options {
     pub const BYTES: &str = "bytes";

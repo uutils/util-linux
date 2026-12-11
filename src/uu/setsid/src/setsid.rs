@@ -6,7 +6,8 @@
 use clap::builder::ValueParser;
 use clap::{crate_version, Command};
 use clap::{Arg, ArgAction};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
+use uucore_procs::{help_about, help_usage};
 
 const ABOUT: &str = help_about!("setsid.md");
 const USAGE: &str = help_usage!("setsid.md");

@@ -13,9 +13,10 @@ use md5::{Digest, Md5};
 use rand::Rng;
 use uucore::{
     error::{UResult, USimpleError},
-    format_usage, help_about, help_usage,
+    format_usage,
     parser::parse_size,
 };
+use uucore_procs::{help_about, help_usage};
 
 mod options {
     pub const FILE: &str = "file";

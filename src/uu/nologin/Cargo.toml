@@ -11,5 +11,6 @@ name = "nologin"
 path = "src/main.rs"
 
 [dependencies]
+uucore_procs = { workspace = true }
 uucore = { workspace = true }
 clap = { workspace = true }

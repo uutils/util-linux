@@ -6,7 +6,8 @@
 use clap::{builder::PossibleValuesParser, crate_version, Arg, ArgAction, ArgMatches, Command};
 #[cfg(target_family = "unix")]
 use uucore::error::{set_exit_code, UIoError, USimpleError};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
+use uucore_procs::{help_about, help_usage};
 
 const ABOUT: &str = help_about!("mesg.md");
 const USAGE: &str = help_usage!("mesg.md");

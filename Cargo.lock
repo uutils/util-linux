@@ -1667,6 +1667,7 @@ dependencies = [
  "clap",
  "linux-raw-sys",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1676,6 +1677,7 @@ dependencies = [
  "chrono",
  "clap",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1687,6 +1689,7 @@ dependencies = [
  "rangemap",
  "thiserror",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1695,6 +1698,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1708,6 +1712,7 @@ dependencies = [
  "serde",
  "serde_json",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1717,6 +1722,7 @@ dependencies = [
  "clap",
  "linux-raw-sys",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1725,6 +1731,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1735,6 +1742,7 @@ dependencies = [
  "dns-lookup 4.0.2",
  "parse_datetime",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1746,6 +1754,7 @@ dependencies = [
  "serde",
  "serde_json",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1757,6 +1766,7 @@ dependencies = [
  "libc",
  "smartcols-sys",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1768,6 +1778,7 @@ dependencies = [
  "libmount-sys",
  "smartcols-sys",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1778,6 +1789,7 @@ dependencies = [
  "serde",
  "serde_json",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1787,6 +1799,7 @@ dependencies = [
  "clap",
  "smartcols-sys",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1797,6 +1810,7 @@ dependencies = [
  "md-5 0.11.0",
  "rand",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1806,6 +1820,7 @@ dependencies = [
  "clap",
  "nix 0.32.0",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1814,6 +1829,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1822,6 +1838,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1831,6 +1848,7 @@ dependencies = [
  "clap",
  "libc",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1840,6 +1858,7 @@ dependencies = [
  "clap",
  "libc",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1848,6 +1867,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1858,6 +1878,7 @@ dependencies = [
  "libc",
  "nix 0.32.0",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1867,6 +1888,7 @@ dependencies = [
  "clap",
  "libc",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
 ]
 
 [[package]]
@@ -1878,6 +1900,7 @@ dependencies = [
  "rand",
  "thiserror",
  "uucore 0.2.2",
+ "uucore_procs 0.2.2",
  "uuid",
  "windows",
 ]

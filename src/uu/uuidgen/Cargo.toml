@@ -14,6 +14,7 @@ path = "src/main.rs"
 clap = { workspace = true }
 rand = { workspace = true }
 thiserror = { workspace = true }
+uucore_procs = { workspace = true }
 uucore = { workspace = true }
 uuid = { workspace = true, features = ["v1", "v3", "v4", "v5"] }
 
