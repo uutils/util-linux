@@ -1775,8 +1775,8 @@ name = "uu_lsmem"
 version = "0.0.1"
 dependencies = [
  "clap",
- "serde",
  "serde_json",
+ "thiserror",
  "uucore 0.2.2",
 ]
 
