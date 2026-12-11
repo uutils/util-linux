@@ -11,14 +11,12 @@ fn test_invalid_arg() {
 }
 
 #[test]
-fn test_operations_mutually_exclusive() {
+fn test_help_does_not_advertise_repeated_mountpoint() {
     new_ucmd!()
-        .arg("--freeze")
-        .arg("--unfreeze")
-        .arg("/foo")
-        .fails()
-        .code_is(1)
-        .stderr_contains("the argument '--freeze' cannot be used with '--unfreeze'");
+        .arg("--help")
+        .succeeds()
+        .stdout_contains("<MOUNTPOINT>")
+        .stdout_does_not_contain("[mountpoint]");
 }
 
 #[cfg(target_os = "linux")]
@@ -27,13 +25,64 @@ mod linux {
     use uutests::new_ucmd;
 
     #[test]
-    fn test_fails_on_non_existing_path() {
+    fn test_operations_mutually_exclusive() {
+        for args in [vec!["-f", "-u"], vec!["--freeze", "--unfreeze", "/foo"]] {
+            new_ucmd!()
+                .args(&args)
+                .fails()
+                .code_is(1)
+                .stderr_only("fsfreeze: mutually exclusive arguments: --freeze --unfreeze\n");
+        }
+    }
+
+    #[test]
+    fn test_missing_operation_or_operand() {
         new_ucmd!()
-            .arg("--unfreeze")
-            .arg("/non/existing")
             .fails()
             .code_is(1)
-            .stderr_contains("No such file or directory");
+            .stderr_only("fsfreeze: neither --freeze or --unfreeze specified\n");
+        new_ucmd!()
+            .arg("/tmp")
+            .fails()
+            .code_is(1)
+            .stderr_only("fsfreeze: neither --freeze or --unfreeze specified\n");
+        new_ucmd!()
+            .arg("-f")
+            .fails()
+            .code_is(1)
+            .stderr_only("fsfreeze: no filename specified\n");
+        new_ucmd!()
+            .args(&["-u", "/tmp", "/tmp"])
+            .fails()
+            .code_is(1)
+            .stderr_only(
+                "fsfreeze: unexpected number of arguments\nTry 'fsfreeze --help' for more information.\n",
+            );
+    }
+
+    #[test]
+    fn test_failing_ioctl_exits_1() {
+        // Thawing a filesystem that is not frozen is harmless.
+        let dir = tempfile::tempdir().unwrap();
+        new_ucmd!()
+            .arg("--unfreeze")
+            .arg(dir.path())
+            .fails()
+            .code_is(1)
+            .no_stdout()
+            .stderr_contains(": unfreeze failed: ");
+    }
+
+    #[test]
+    fn test_fails_on_non_existing_path() {
+        for option in ["-u", "-f", "-u -u"] {
+            new_ucmd!()
+                .args(&option.split(' ').collect::<Vec<_>>())
+                .arg("/non/existing")
+                .fails()
+                .code_is(1)
+                .stderr_only("fsfreeze: cannot open /non/existing: No such file or directory\n");
+        }
     }
 
     #[test]
@@ -43,7 +92,7 @@ mod linux {
             .arg("/dev/null")
             .fails()
             .code_is(1)
-            .stderr_contains("not a directory");
+            .stderr_only("fsfreeze: /dev/null: is not a directory\n");
     }
 }
 
