@@ -99,6 +99,7 @@ First, reimplement the most important tools from util-linux:
 - [ ] `i386, linux32, linux64, x86_64`: Set personality flags for execution environment.
 - [ ] `uuidgen`: Generate different types of UUID. (started)
 - [ ] `cal`: Displays a calendar. (started)
+- [x] `look`: Displays lines beginning with a given string.
 - [ ] `hexdump`: Displays file contents in hexadecimal, decimal, octal, or ASCII. (started)
 
 Note:
