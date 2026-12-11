@@ -6,8 +6,8 @@
 use serde::Serialize;
 use std::io;
 
-pub fn serialize_records(records: &Vec<crate::Record>) -> String {
-    let json = Dmesg::from(records);
+pub fn serialize_records(records: &Vec<crate::Record>, decode: bool) -> String {
+    let json = Dmesg::from_records(records, decode);
     let formatter = DmesgFormatter::new();
     let mut buf = vec![];
     let mut serializer = serde_json::Serializer::with_formatter(&mut buf, formatter);
@@ -22,17 +22,35 @@ struct Dmesg<'a> {
 
 #[derive(serde::Serialize)]
 struct Record<'a> {
-    pri: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fac: Option<&'static str>,
+    pri: Pri,
     time: i64,
     msg: &'a str,
 }
 
-impl<'a> From<&'a Vec<crate::Record>> for Dmesg<'a> {
-    fn from(value: &'a Vec<crate::Record>) -> Self {
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum Pri {
+    Number(u32),
+    Name(&'static str),
+}
+
+impl<'a> Dmesg<'a> {
+    fn from_records(value: &'a Vec<crate::Record>, decode: bool) -> Self {
         let mut dmesg_json = Dmesg { dmesg: vec![] };
         for record in value {
+            let (fac, pri) = if decode {
+                (
+                    Some(crate::Facility::from(record.priority_facility).name()),
+                    Pri::Name(crate::Level::from(record.priority_facility).name()),
+                )
+            } else {
+                (None, Pri::Number(record.priority_facility))
+            };
             let record_json = Record {
-                pri: record.priority_facility,
+                fac,
+                pri,
                 time: record.timestamp_us,
                 msg: &record.message,
             };

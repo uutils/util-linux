@@ -54,12 +54,43 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 ))
             }
         };
+    } else if matches.get_flag(options::NOTIME) {
+        dmesg.time_format = TimeFormat::Notime;
+    } else if matches.get_flag(options::CTIME) {
+        dmesg.time_format = TimeFormat::Ctime;
+    } else if matches.get_flag(options::RELTIME) {
+        dmesg.time_format = TimeFormat::Reltime;
+    }
+    if matches.get_flag(options::RAW) {
+        for (option, message) in [
+            (options::DECODE, "--raw --decode"),
+            (options::NOTIME, "--raw --notime"),
+            (options::CTIME, "--ctime --raw"),
+            (options::RELTIME, "--reltime --raw"),
+            (options::SHOW_DELTA, "--show-delta --raw"),
+        ] {
+            if matches.get_flag(option) {
+                return Err(USimpleError::new(
+                    1,
+                    format!("mutually exclusive arguments: {message}"),
+                ));
+            }
+        }
+    }
+    dmesg.decode = matches.get_flag(options::DECODE);
+    dmesg.raw = matches.get_flag(options::RAW);
+    dmesg.show_delta = matches.get_flag(options::SHOW_DELTA);
+    if dmesg.show_delta && matches!(dmesg.time_format, TimeFormat::Iso) {
+        eprintln!("dmesg: --show-delta is ignored when used together with iso8601 time format");
     }
     if let Some(list_args) = matches.get_many::<String>(options::FACILITY) {
         let mut facility_filters = HashSet::new();
         for list in list_args {
             for arg in list.split(',') {
                 let facility = match arg {
+                    _ if parse_index(arg).is_some_and(|n| n < 12) => {
+                        Facility::from(parse_index(arg).unwrap_or_default() << 3)
+                    }
                     "kern" => Facility::Kern,
                     "user" => Facility::User,
                     "mail" => Facility::Mail,
@@ -91,11 +122,26 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         }
         dmesg.facility_filters = Some(facility_filters);
     }
+    if matches.get_flag(options::KERNEL) {
+        dmesg
+            .facility_filters
+            .get_or_insert_with(HashSet::new)
+            .insert(Facility::Kern);
+    }
+    if matches.get_flag(options::USERSPACE) {
+        let filters = dmesg.facility_filters.get_or_insert_with(HashSet::new);
+        for facility in (1..12u32).map(|n| Facility::from(n << 3)) {
+            filters.insert(facility);
+        }
+    }
     if let Some(list_args) = matches.get_many::<String>(options::LEVEL) {
         let mut level_filters = HashSet::new();
         for list in list_args {
             for arg in list.split(',') {
                 let level = match arg {
+                    _ if parse_index(arg).is_some_and(|n| n < 8) => {
+                        Level::from(parse_index(arg).unwrap_or_default())
+                    }
                     "emerg" => Level::Emerg,
                     "alert" => Level::Alert,
                     "crit" => Level::Crit,
@@ -131,8 +177,17 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     Ok(())
 }
 
+/// Parse a plain decimal number (no sign) used as facility or level.
+fn parse_index(arg: &str) -> Option<u32> {
+    if arg.is_empty() || !arg.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    arg.parse().ok()
+}
+
 pub fn uu_app() -> Command {
     Command::new(uucore::util_name())
+        .args_override_self(true)
         .override_usage(format_usage(USAGE))
         .about(ABOUT)
         .version(crate_version!())
@@ -151,13 +206,73 @@ pub fn uu_app() -> Command {
                 .action(ArgAction::SetTrue),
         )
         .arg(
+            Arg::new(options::DECODE)
+                .short('x')
+                .long("decode")
+                .help("decode facility and level to readable string")
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new(options::RAW)
+                .short('r')
+                .long("raw")
+                .help("print the raw message buffer")
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new(options::KERNEL)
+                .short('k')
+                .long("kernel")
+                .help("display kernel messages")
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new(options::USERSPACE)
+                .short('u')
+                .long("userspace")
+                .help("display userspace messages")
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new(options::SHOW_DELTA)
+                .short('d')
+                .long("show-delta")
+                .help("show time delta between printed messages")
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new(options::RELTIME)
+                .short('e')
+                .long("reltime")
+                .help("show local time and time delta in readable format")
+                .action(ArgAction::SetTrue)
+                .overrides_with_all(TIME_OPTIONS),
+        )
+        .arg(
+            Arg::new(options::CTIME)
+                .short('T')
+                .long("ctime")
+                .help("show human-readable timestamp (may be inaccurate!)")
+                .action(ArgAction::SetTrue)
+                .overrides_with_all(TIME_OPTIONS),
+        )
+        .arg(
+            Arg::new(options::NOTIME)
+                .short('t')
+                .long("notime")
+                .help("don't show any timestamp with messages")
+                .action(ArgAction::SetTrue)
+                .overrides_with_all(TIME_OPTIONS),
+        )
+        .arg(
             Arg::new(options::TIME_FORMAT)
                 .long("time-format")
                 .help(
                     "show timestamp using the given format:\n".to_string()
                         + "  [delta|reltime|ctime|notime|iso|raw]",
                 )
-                .action(ArgAction::Set),
+                .action(ArgAction::Set)
+                .overrides_with_all(TIME_OPTIONS),
         )
         .arg(
             Arg::new(options::FACILITY)
@@ -195,13 +310,32 @@ mod options {
     pub const LEVEL: &str = "level";
     pub const SINCE: &str = "since";
     pub const UNTIL: &str = "until";
+    pub const DECODE: &str = "decode";
+    pub const RAW: &str = "raw";
+    pub const KERNEL: &str = "kernel";
+    pub const USERSPACE: &str = "userspace";
+    pub const SHOW_DELTA: &str = "show-delta";
+    pub const RELTIME: &str = "reltime";
+    pub const CTIME: &str = "ctime";
+    pub const NOTIME: &str = "notime";
 }
+
+/// Options that select the timestamp format: the last one on the command line wins.
+const TIME_OPTIONS: [&str; 4] = [
+    options::TIME_FORMAT,
+    options::RELTIME,
+    options::CTIME,
+    options::NOTIME,
+];
 
 struct Dmesg<'a> {
     kmsg_file: &'a str,
     kmsg_record_separator: u8,
     output_format: OutputFormat,
     time_format: TimeFormat,
+    decode: bool,
+    raw: bool,
+    show_delta: bool,
     facility_filters: Option<HashSet<Facility>>,
     level_filters: Option<HashSet<Level>>,
     since_filter: Option<chrono::DateTime<chrono::FixedOffset>>,
@@ -215,6 +349,9 @@ impl Dmesg<'_> {
             kmsg_record_separator: b'\n',
             output_format: OutputFormat::Normal,
             time_format: TimeFormat::Raw,
+            decode: false,
+            raw: false,
+            show_delta: false,
             facility_filters: None,
             level_filters: None,
             since_filter: None,
@@ -231,7 +368,7 @@ impl Dmesg<'_> {
 
     fn print_json(&self) -> UResult<()> {
         let records: UResult<Vec<Record>> = self.try_filtered_iter()?.collect();
-        println!("{}", json::serialize_records(&records?));
+        println!("{}", json::serialize_records(&records?, self.decode));
         Ok(())
     }
 
@@ -240,23 +377,47 @@ impl Dmesg<'_> {
         let mut delta_formatter = time_formatter::DeltaFormatter::new();
         for record in self.try_filtered_iter()? {
             let record = record?;
-            match self.time_format {
-                TimeFormat::Delta => {
-                    print!("[{}] ", delta_formatter.format(record.timestamp_us))
+            if self.raw {
+                println!(
+                    "<{}>[{}] {}",
+                    record.priority_facility,
+                    time_formatter::raw(record.timestamp_us),
+                    record.message
+                );
+                continue;
+            }
+            if self.decode {
+                print!(
+                    "{:<6}:{:<6}: ",
+                    Facility::from(record.priority_facility).name(),
+                    Level::from(record.priority_facility).name()
+                );
+            }
+            let delta = (self.show_delta || matches!(self.time_format, TimeFormat::Delta))
+                .then(|| delta_formatter.format(record.timestamp_us));
+            match (&self.time_format, delta) {
+                (TimeFormat::Delta | TimeFormat::Notime | TimeFormat::Reltime, Some(delta)) => {
+                    print!("[{delta}] ")
                 }
-                TimeFormat::Reltime => {
+                (TimeFormat::Reltime, _) => {
                     print!("[{}] ", reltime_formatter.format(record.timestamp_us)?)
                 }
-                TimeFormat::Ctime => {
+                (TimeFormat::Ctime, Some(delta)) => {
+                    print!("[{} {delta}] ", time_formatter::ctime(record.timestamp_us)?)
+                }
+                (TimeFormat::Ctime, None) => {
                     print!("[{}] ", time_formatter::ctime(record.timestamp_us)?)
                 }
-                TimeFormat::Iso => {
+                (TimeFormat::Iso, _) => {
                     print!("{} ", time_formatter::iso(record.timestamp_us)?)
                 }
-                TimeFormat::Raw => {
+                (TimeFormat::Raw, Some(delta)) => {
+                    print!("[{} {delta}] ", time_formatter::raw(record.timestamp_us))
+                }
+                (TimeFormat::Raw, None) => {
                     print!("[{}] ", time_formatter::raw(record.timestamp_us))
                 }
-                TimeFormat::Notime => (),
+                (TimeFormat::Delta | TimeFormat::Notime, None) => (),
             }
             println!("{}", record.message);
         }
@@ -434,10 +595,56 @@ impl RecordIterator {
             .captures_iter(record_line)
             .map(|c| c.extract())
             .filter_map(|(_, [pri_fac, seq, time, msg])| {
-                Record::from_str_fields(pri_fac, seq, time, msg.to_string()).ok()
+                Record::from_str_fields(pri_fac, seq, time, unescape_message(msg)).ok()
             })
             .next()
     }
+}
+
+/// The kernel escapes unprintable bytes and backslashes in `/dev/kmsg` as `\xNN`.
+/// Turn them back into the bytes they stand for, except for control characters
+/// other than TAB, which stay escaped so they cannot reach the terminal.
+fn unescape_message(msg: &str) -> String {
+    let bytes = msg.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'x') && i + 4 <= bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 2..i + 4]).ok();
+            if let Some(byte) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                if byte == b'\t' || (byte >= 0x20 && byte != 0x7f) {
+                    out.push(byte);
+                    i += 4;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    escape_unprintable(&out)
+}
+
+/// Keep bytes that are not valid UTF-8, and control characters other than TAB,
+/// escaped as `\xNN`.
+fn escape_unprintable(bytes: &[u8]) -> String {
+    let mut res = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if c.is_control() && c != '\t' {
+                let mut buf = [0; 4];
+                for b in c.encode_utf8(&mut buf).bytes() {
+                    res.push_str(&format!("\\x{b:02x}"));
+                }
+            } else {
+                res.push(c);
+            }
+        }
+        for b in chunk.invalid() {
+            res.push_str(&format!("\\x{b:02x}"));
+        }
+    }
+    res
 }
 
 fn record_regex() -> &'static Regex {
@@ -523,6 +730,54 @@ impl From<u32> for Facility {
             22 => Facility::Local6,
             23 => Facility::Local7,
             _ => Facility::Unknown,
+        }
+    }
+}
+
+impl Facility {
+    fn name(&self) -> &'static str {
+        match self {
+            Facility::Kern => "kern",
+            Facility::User => "user",
+            Facility::Mail => "mail",
+            Facility::Daemon => "daemon",
+            Facility::Auth => "auth",
+            Facility::Syslog => "syslog",
+            Facility::Lpr => "lpr",
+            Facility::News => "news",
+            Facility::Uucp => "uucp",
+            Facility::Cron => "cron",
+            Facility::Authpriv => "authpriv",
+            Facility::Ftp => "ftp",
+            Facility::Res0 => "res0",
+            Facility::Res1 => "res1",
+            Facility::Res2 => "res2",
+            Facility::Res3 => "res3",
+            Facility::Local0 => "local0",
+            Facility::Local1 => "local1",
+            Facility::Local2 => "local2",
+            Facility::Local3 => "local3",
+            Facility::Local4 => "local4",
+            Facility::Local5 => "local5",
+            Facility::Local6 => "local6",
+            Facility::Local7 => "local7",
+            Facility::Unknown => "unknown",
+        }
+    }
+}
+
+impl Level {
+    fn name(&self) -> &'static str {
+        match self {
+            Level::Emerg => "emerg",
+            Level::Alert => "alert",
+            Level::Crit => "crit",
+            Level::Err => "err",
+            Level::Warn => "warn",
+            Level::Notice => "notice",
+            Level::Info => "info",
+            Level::Debug => "debug",
+            Level::Unknown => "unknown",
         }
     }
 }
