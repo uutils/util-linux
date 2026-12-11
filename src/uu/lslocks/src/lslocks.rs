@@ -167,14 +167,6 @@ pub fn uu_app() -> Command {
 /// Parses a PID like strtol: leading blanks, an optional sign, then digits
 /// only; `0` means no filtering.
 fn parse_pid(value: &str) -> Result<pid_t, String> {
-    let invalid = |reason: &str| {
-        let suffix = if reason.is_empty() {
-            String::new()
-        } else {
-            format!(": {reason}")
-        };
-        format!("invalid PID argument: '{value}'{suffix}")
-    };
     let trimmed = value.trim_start_matches(|c| matches!(c, ' ' | '\t'..='\r'));
     let (negative, digits) = match trimmed.as_bytes().first() {
         Some(b'-') => (true, &trimmed[1..]),
@@ -182,11 +174,12 @@ fn parse_pid(value: &str) -> Result<pid_t, String> {
         _ => (false, trimmed),
     };
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(invalid(""));
+        return Err(format!("invalid PID argument: '{value}'"));
     }
     let magnitude = digits.parse::<i64>().unwrap_or(i64::MAX);
     let number = if negative { -magnitude } else { magnitude };
-    pid_t::try_from(number).map_err(|_| invalid("Numerical result out of range"))
+    pid_t::try_from(number)
+        .map_err(|_| format!("invalid PID argument: '{value}': Numerical result out of range"))
 }
 
 #[uucore::main]
