@@ -1,8 +1,7 @@
 # last
 
 ```
-Usage:
- [options] [<username>...] [<tty>...]
+last [options] [<username>...] [<tty>...]
 ```
 
 Show a listing of last logged in users.
