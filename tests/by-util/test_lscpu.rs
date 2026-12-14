@@ -16,10 +16,18 @@ model name\t: Test CPU
 address sizes\t: 39 bits physical, 48 bits virtual
 ";
 
-fn write_file(dir: &Path, name: &str, contents: &str) {
-    std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(dir.join(name), contents).unwrap();
-}
+const CPUINFO_VMX: &str = "\
+processor\t: 0
+vendor_id\t: GenuineIntel
+cpu family\t: 6
+model\t\t: 42
+model name\t: Test CPU
+stepping\t: 3
+microcode\t: 0x2a
+address sizes\t: 39 bits physical, 48 bits virtual
+flags\t\t: fpu vmx lm
+bogomips\t: 1234.5
+";
 
 fn assert_field(stdout: &str, field: &str, value: &str) {
     let prefix = format!("{field}:");
@@ -30,6 +38,27 @@ fn assert_field(stdout: &str, field: &str, value: &str) {
 
     let actual = line.trim_start()[prefix.len()..].trim();
     assert_eq!(actual, value, "unexpected value for {field}");
+}
+
+fn find_entry<'a>(entries: &'a [Value], field: &str) -> Option<&'a Value> {
+    for entry in entries {
+        if entry["field"] == field {
+            return Some(entry);
+        }
+
+        if let Some(children) = entry["children"].as_array() {
+            if let Some(found) = find_entry(children, field) {
+                return Some(found);
+            }
+        }
+    }
+
+    None
+}
+
+fn write_file(dir: &Path, name: &str, contents: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(name), contents).unwrap();
 }
 
 /// Builds a minimal fake `/sys/devices/system/cpu` and `/proc/cpuinfo`.
@@ -183,6 +212,28 @@ fn test_sysroot_output() {
 
     assert!(stdout.contains("Vulnerabilities:"));
     assert_field(stdout, "Fake vuln", "Mitigation: fake");
+
+    // Minimal fixture has no flags and must not pick up host feature data.
+    assert!(!stdout.contains("Flags:"));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_sysroot_cpu_features_vmx() {
+    let test_root = TestSysCpu::new();
+    write_file(&test_root.path().join("proc"), "cpuinfo", CPUINFO_VMX);
+
+    let res = new_ucmd!()
+        .arg("--sysroot")
+        .arg(test_root.path())
+        .succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "CPU op-mode(s)", "32-bit, 64-bit");
+    assert_field(stdout, "Stepping", "3");
+    assert_field(stdout, "Microcode version", "0x2a");
+    assert_field(stdout, "BogoMIPS", "1234.50");
+    assert_field(stdout, "Flags", "fpu vmx lm");
 }
 
 #[test]
@@ -194,22 +245,6 @@ fn test_sysroot_json() {
         .arg(test_root.path())
         .arg("--json")
         .succeeds();
-
-    fn find_entry<'a>(entries: &'a [Value], field: &str) -> Option<&'a Value> {
-        for entry in entries {
-            if entry["field"] == field {
-                return Some(entry);
-            }
-
-            if let Some(children) = entry["children"].as_array() {
-                if let Some(found) = find_entry(children, field) {
-                    return Some(found);
-                }
-            }
-        }
-
-        None
-    }
 
     let json: Value = serde_json::from_str(res.no_stderr().stdout_str()).unwrap();
     let entries = json["lscpu"].as_array().unwrap();
