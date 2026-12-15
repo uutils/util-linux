@@ -6,15 +6,15 @@
 use clap::{crate_version, Arg, ArgAction, Command};
 #[cfg(target_os = "linux")]
 use std::{fs::File, io, os::fd::AsRawFd};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 #[cfg(target_os = "linux")]
 use uucore::{
     error::{strip_errno, USimpleError},
     libc,
 };
 
-const ABOUT: &str = help_about!("fsfreeze.md");
-const USAGE: &str = help_usage!("fsfreeze.md");
+const ABOUT: &str = "suspends or resumes modifications to a mounted filesystem";
+const USAGE: &str = "{} <--freeze|--unfreeze> <MOUNTPOINT>";
 
 #[cfg(target_os = "linux")]
 #[uucore::main]

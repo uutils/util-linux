@@ -2,7 +2,7 @@
 //
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
-// spell-checker:ignore tldr uuhelp
+// spell-checker:ignore tldr
 
 use clap::Command;
 use std::collections::HashMap;
@@ -133,14 +133,6 @@ fn main() -> io::Result<()> {
         }
         let p = format!("docs/src/utils/{}.md", name);
 
-        let markdown = File::open(format!("src/uu/{name}/{name}.md"))
-            .and_then(|mut f: File| {
-                let mut s = String::new();
-                f.read_to_string(&mut s)?;
-                Ok(s)
-            })
-            .ok();
-
         if let Ok(f) = File::create(&p) {
             MDWriter {
                 w: Box::new(f),
@@ -148,7 +140,6 @@ fn main() -> io::Result<()> {
                 name,
                 tldr_zip: &mut tldr_zip,
                 utils_per_platform: &utils_per_platform,
-                markdown,
             }
             .markdown()?;
             println!("Wrote to '{}'", p);
@@ -166,7 +157,6 @@ struct MDWriter<'a, 'b> {
     name: &'a str,
     tldr_zip: &'b mut Option<ZipArchive<File>>,
     utils_per_platform: &'b HashMap<&'b str, Vec<String>>,
-    markdown: Option<String>,
 }
 
 impl<'a, 'b> MDWriter<'a, 'b> {
@@ -176,7 +166,6 @@ impl<'a, 'b> MDWriter<'a, 'b> {
         self.usage()?;
         self.about()?;
         self.options()?;
-        self.after_help()?;
         self.examples()
     }
 
@@ -218,9 +207,14 @@ impl<'a, 'b> MDWriter<'a, 'b> {
     }
 
     fn usage(&mut self) -> io::Result<()> {
-        if let Some(markdown) = &self.markdown {
-            let usage = uuhelp_parser::parse_usage(markdown);
-            let usage = usage.replace("{}", self.name);
+        if let Some(usage) = self.command.get_overridden_usage() {
+            // Undo format_usage()'s 7-space continuation indent and replace
+            // uudoc's execution phrase with the util name.
+            let indent = format!("\n{}", " ".repeat(7));
+            let usage = usage
+                .to_string()
+                .replace(&indent, "\n")
+                .replace(uucore::execution_phrase(), self.name);
 
             writeln!(self.w, "\n```")?;
             writeln!(self.w, "{}", usage)?;
@@ -231,21 +225,11 @@ impl<'a, 'b> MDWriter<'a, 'b> {
     }
 
     fn about(&mut self) -> io::Result<()> {
-        if let Some(markdown) = &self.markdown {
-            writeln!(self.w, "{}", uuhelp_parser::parse_about(markdown))
+        if let Some(about) = self.command.get_about() {
+            writeln!(self.w, "{about}")
         } else {
             Ok(())
         }
-    }
-
-    fn after_help(&mut self) -> io::Result<()> {
-        if let Some(markdown) = &self.markdown {
-            if let Some(after_help) = uuhelp_parser::parse_section("after help", markdown) {
-                return writeln!(self.w, "\n\n{after_help}");
-            }
-        }
-
-        Ok(())
     }
 
     fn examples(&mut self) -> io::Result<()> {

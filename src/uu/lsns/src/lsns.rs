@@ -21,14 +21,14 @@ use std::{
 };
 #[cfg(target_os = "linux")]
 use uucore::entries;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 use crate::errors::LsnsError;
 #[cfg(target_os = "linux")]
 use crate::smartcols::{Table, TableOperations};
 
-const ABOUT: &str = help_about!("lsns.md");
-const USAGE: &str = help_usage!("lsns.md");
+const ABOUT: &str = "List the namespaces in the system.";
+const USAGE: &str = "{} [OPTION]...";
 const PATH_PROC: &str = "/proc";
 const NSNAMES: [&str; 8] = ["cgroup", "ipc", "mnt", "net", "pid", "user", "uts", "time"];
 

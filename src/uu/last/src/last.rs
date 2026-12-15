@@ -4,7 +4,7 @@
 // file that was distributed with this source code.
 
 use clap::{crate_version, Arg, ArgAction, Command};
-use uucore::{format_usage, help_about, help_usage};
+use uucore::format_usage;
 
 mod platform;
 
@@ -21,8 +21,10 @@ mod options {
     pub const FILE: &str = "file";
 }
 
-const ABOUT: &str = help_about!("last.md");
-const USAGE: &str = help_usage!("last.md");
+const ABOUT: &str = "Show a listing of last logged in users.";
+const USAGE: &str = "\
+{}
+{} [options] [<username>...] [<tty>...]";
 
 #[uucore::main]
 use platform::uumain;
