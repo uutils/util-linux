@@ -20,12 +20,17 @@ use clap::{crate_version, Arg, ArgAction, ArgGroup, Command};
 use nix::ifaddrs::getifaddrs;
 use uucore::{
     error::{UResult, USimpleError},
-    format_usage, help_about, help_usage,
+    format_usage,
 };
 use uuid::Uuid;
 
-const ABOUT: &str = help_about!("uuidgen.md");
-const USAGE: &str = help_usage!("uuidgen.md");
+const ABOUT: &str = "\
+Create UUIDs:
+ - v1: time + MAC address (-t/--time)
+ - v3: namespace + name, MD5 based (-m/--md5)
+ - v4: random (-r/--random)
+ - v5: namespace + name, SHA1 based (-s/--sha1)";
+const USAGE: &str = "{} [options]";
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {

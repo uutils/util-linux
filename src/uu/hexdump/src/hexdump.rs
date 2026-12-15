@@ -10,7 +10,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use clap::{crate_version, Arg, ArgAction, Command};
 use uucore::{
     error::{set_exit_code, UResult, USimpleError},
-    format_usage, help_about, help_usage,
+    format_usage,
     parser::parse_size,
 };
 
@@ -172,8 +172,8 @@ impl ChainedFileReader {
     }
 }
 
-const ABOUT: &str = help_about!("hexdump.md");
-const USAGE: &str = help_usage!("hexdump.md");
+const ABOUT: &str = "Display file contents in hexadecimal, decimal, octal, or ascii";
+const USAGE: &str = "{} [options] <file>...";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DisplayFormat {

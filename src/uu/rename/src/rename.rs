@@ -11,7 +11,7 @@ use std::path::Path;
 use clap::builder::ValueParser;
 use clap::{crate_version, Arg, ArgAction, ArgMatches, Command};
 use uucore::error::{set_exit_code, UResult};
-use uucore::{format_usage, help_about, help_usage};
+use uucore::format_usage;
 
 mod encoding;
 mod errors;
@@ -25,8 +25,8 @@ use output::Output;
 use prompt::Answering;
 use subst::{rewrite, Mode};
 
-const ABOUT: &str = help_about!("rename.md");
-const USAGE: &str = help_usage!("rename.md");
+const ABOUT: &str = "Rename files.";
+const USAGE: &str = "{} [options] <substring> <replacement> <file>...";
 
 mod options {
     pub const VERBOSE: &str = "verbose";

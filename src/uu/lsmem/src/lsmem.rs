@@ -14,10 +14,10 @@ use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::str::FromStr;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
-const ABOUT: &str = help_about!("lsmem.md");
-const USAGE: &str = help_usage!("lsmem.md");
+const ABOUT: &str = "List the ranges of available memory with their online status.";
+const USAGE: &str = "{} [OPTION]...";
 
 mod options {
     pub const ALL: &str = "all";

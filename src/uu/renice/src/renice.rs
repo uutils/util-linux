@@ -7,10 +7,11 @@ use std::io::Write;
 
 use clap::{crate_version, Arg, Command};
 use uucore::error::{set_exit_code, UResult, USimpleError};
-use uucore::{format_usage, help_about, help_usage};
+use uucore::format_usage;
 
-const ABOUT: &str = help_about!("renice.md");
-const USAGE: &str = help_usage!("renice.md");
+const ABOUT: &str = "Alter priority of running processes";
+const USAGE: &str =
+    "{} [-n|--priority|--relative] priority [-p|--pid|-g|--pgrp|-u|--user] identifier...";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Who {

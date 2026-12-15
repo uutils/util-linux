@@ -8,7 +8,7 @@ use regex::RegexBuilder;
 use serde::Serialize;
 use std::{cmp, collections::HashMap, fs, path::PathBuf};
 use sysfs::CacheSize;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 mod options {
     pub const BYTES: &str = "bytes";
@@ -19,8 +19,8 @@ mod options {
 
 mod sysfs;
 
-const ABOUT: &str = help_about!("lscpu.md");
-const USAGE: &str = help_usage!("lscpu.md");
+const ABOUT: &str = "display information about the CPU architecture";
+const USAGE: &str = "{} [OPTION]...";
 
 #[derive(Serialize)]
 struct CpuInfos {
