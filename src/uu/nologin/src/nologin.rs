@@ -5,10 +5,10 @@
 
 use clap::{crate_version, Arg, ArgAction, Command};
 use std::fs;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
-const ABOUT: &str = help_about!("nologin.md");
-const USAGE: &str = help_usage!("nologin.md");
+const ABOUT: &str = "Politely refuse a login.";
+const USAGE: &str = "{} [options]";
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {

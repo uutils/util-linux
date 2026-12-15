@@ -6,10 +6,10 @@
 use clap::{builder::PossibleValuesParser, crate_version, Arg, ArgAction, ArgMatches, Command};
 #[cfg(target_family = "unix")]
 use uucore::error::{set_exit_code, UIoError, USimpleError};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
-const ABOUT: &str = help_about!("mesg.md");
-const USAGE: &str = help_usage!("mesg.md");
+const ABOUT: &str = "enables or disables displaying messages from other users";
+const USAGE: &str = "{} [option] [y|n]";
 
 #[cfg(target_family = "unix")]
 pub fn do_mesg(matches: &ArgMatches) -> UResult<()> {
