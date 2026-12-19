@@ -94,3 +94,32 @@ fn test_quiet_nonexistent_path() {
         .code_is(1)
         .no_output();
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_nofollow_judges_the_symlink_itself() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.symlink_dir("/", "link");
+    // Without --nofollow the link is the root directory.
+    new_ucmd!()
+        .arg(at.plus_as_string("link"))
+        .succeeds()
+        .stdout_contains("is a mountpoint");
+    ucmd.args(&["--nofollow", &at.plus_as_string("link")])
+        .fails()
+        .code_is(32)
+        .stdout_contains("is not a mountpoint");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_nofollow_keeps_real_mountpoints_and_missing_paths() {
+    new_ucmd!()
+        .args(&["--nofollow", "/"])
+        .succeeds()
+        .stdout_is("/ is a mountpoint\n");
+    new_ucmd!()
+        .args(&["--nofollow", "/non/existing"])
+        .fails()
+        .code_is(1);
+}
