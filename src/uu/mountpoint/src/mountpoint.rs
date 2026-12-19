@@ -17,7 +17,6 @@ use uucore::format_usage;
 const ABOUT: &str = "See if a directory or file is a mountpoint";
 const USAGE: &str = "\
 {} [-d|-q] directory|file
-{}
 {} -x device";
 
 #[uucore::main]

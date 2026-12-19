@@ -22,6 +22,28 @@ fn test_invalid_arg() {
 }
 
 #[test]
+#[cfg(unix)]
+fn test_help_usage() {
+    let stdout = new_ucmd!()
+        .arg("--help")
+        .succeeds()
+        .stdout_str()
+        .to_string();
+    let usage_lines: Vec<_> = stdout
+        .split("\n\n")
+        .find(|block| block.starts_with("Usage: "))
+        .unwrap()
+        .lines()
+        .collect();
+    assert_eq!(usage_lines.len(), 1, "usage: {usage_lines:?}");
+    assert!(
+        usage_lines[0].ends_with("last [options] [<username>...] [<tty>...]"),
+        "usage: {:?}",
+        usage_lines[0]
+    );
+}
+
+#[test]
 #[cfg(all(unix, not(target_os = "macos")))]
 fn test_last() {
     let regex = Regex::new("still running|still logged in").unwrap();
