@@ -81,13 +81,35 @@ mod unix {
     }
 
     #[test]
+    fn non_fork_returns_exec_error_exit_code() {
+        // Any exec failure other than ENOENT must be reported as 126, like
+        // util-linux' errexec(). ENOTDIR is used here because it is easy to
+        // trigger portably.
+        new_ucmd!()
+            .arg("/etc/passwd/not-a-directory")
+            .fails()
+            .code_is(126)
+            .stderr_contains("failed to execute");
+    }
+
+    #[test]
+    fn fork_wait_returns_signal_exit_code() {
+        // A child killed by a signal must not make setsid panic. Use the
+        // shell's exit status convention: 128 + signal number.
+        new_ucmd!()
+            .args(&["-f", "-w", "/bin/sh", "-c", "kill -TERM $$"])
+            .fails()
+            .code_is(128 + libc::SIGTERM)
+            .stderr_contains("did not exit normally");
+    }
+
+    #[test]
     fn fork_isolates_not_found_error() {
         new_ucmd!()
             .arg("-f")
             .arg("/usr/bin/this-tool-does-not-exist-hopefully")
             .succeeds();
-        // no test for output, as it's a race whether the not found error gets printed
-        // quickly enough, potential flakyness
+        // Fork mode reports the exec failure but must still exit successfully.
     }
 
     #[test]

@@ -35,6 +35,8 @@ jobs:
       - run: cargo test
       # The workspace tests build dmesg with fixed-boot-time, so its real boot time is tested alone
       - run: cargo test -p uu_dmesg
+      # setsid has unit tests that need a fresh process, so run them explicitly
+      - run: cargo test -p uu_setsid
 
   fmt:
     name: cargo fmt --all -- --check
