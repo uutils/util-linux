@@ -188,3 +188,191 @@ fn test_since_until_invalid_time() {
             .stderr_only("dmesg: invalid time value \"definitely-invalid\"\n");
     }
 }
+
+const KMSG_MIXED: &str = "kmsg.input.2";
+
+fn mixed(args: &[&str]) -> uutests::util::CmdResult {
+    new_ucmd!()
+        .arg("--kmsg-file")
+        .arg(KMSG_MIXED)
+        .args(args)
+        .succeeds()
+}
+
+#[test]
+fn test_kmsg_unescapes_hex_sequences() {
+    mixed(&[]).no_stderr().stdout_is(
+        "[    0.000000] kernel\ttab\n\
+             [    1.500000] mail crit\n\
+             [    2.000000] daemon err back\\slash\n\
+             [    2.500000] user warn\n\
+             [    3.000000] kernel info\n",
+    );
+}
+
+#[test]
+fn test_notime_short_option() {
+    mixed(&["-t"])
+        .no_stderr()
+        .stdout_is("kernel\ttab\nmail crit\ndaemon err back\\slash\nuser warn\nkernel info\n");
+}
+
+#[test]
+fn test_decode() {
+    for option in ["-x", "--decode"] {
+        mixed(&[option]).no_stderr().stdout_is(
+            "kern  :notice: [    0.000000] kernel\ttab\n\
+             mail  :crit  : [    1.500000] mail crit\n\
+             daemon:err   : [    2.000000] daemon err back\\slash\n\
+             user  :warn  : [    2.500000] user warn\n\
+             kern  :info  : [    3.000000] kernel info\n",
+        );
+    }
+}
+
+#[test]
+fn test_decode_with_notime() {
+    mixed(&["-x", "-t"])
+        .no_stderr()
+        .stdout_contains("kern  :notice: kernel\ttab\n");
+}
+
+#[test]
+fn test_raw() {
+    for option in ["-r", "--raw"] {
+        mixed(&[option]).no_stderr().stdout_is(
+            "<5>[    0.000000] kernel\ttab\n\
+             <18>[    1.500000] mail crit\n\
+             <27>[    2.000000] daemon err back\\slash\n\
+             <12>[    2.500000] user warn\n\
+             <6>[    3.000000] kernel info\n",
+        );
+    }
+}
+
+#[test]
+fn test_raw_is_exclusive() {
+    for (option, message) in [
+        ("-x", "--raw --decode"),
+        ("-t", "--raw --notime"),
+        ("-T", "--ctime --raw"),
+        ("-e", "--reltime --raw"),
+        ("-d", "--show-delta --raw"),
+    ] {
+        new_ucmd!()
+            .args(&["--kmsg-file", KMSG_MIXED, "-r", option])
+            .fails()
+            .code_is(1)
+            .stderr_only(format!("dmesg: mutually exclusive arguments: {message}\n"));
+    }
+}
+
+#[test]
+fn test_kernel_and_userspace() {
+    mixed(&["-k", "-t"])
+        .no_stderr()
+        .stdout_is("kernel\ttab\nkernel info\n");
+    mixed(&["-u", "-t"])
+        .no_stderr()
+        .stdout_is("mail crit\ndaemon err back\\slash\nuser warn\n");
+    mixed(&["-k", "-u", "-t"])
+        .no_stderr()
+        .stdout_contains("kernel info");
+}
+
+#[test]
+fn test_show_delta() {
+    mixed(&["-d"]).no_stderr().stdout_is(
+        "[    0.000000 <    0.000000>] kernel\ttab\n\
+         [    1.500000 <    0.000000>] mail crit\n\
+         [    2.000000 <    0.500000>] daemon err back\\slash\n\
+         [    2.500000 <    0.500000>] user warn\n\
+         [    3.000000 <    0.500000>] kernel info\n",
+    );
+    mixed(&["-t", "-d"])
+        .no_stderr()
+        .stdout_contains("[<    0.500000>] user warn\n");
+}
+
+#[test]
+fn test_last_time_option_wins() {
+    mixed(&["-T", "-t"])
+        .no_stderr()
+        .stdout_contains("kernel\ttab\nmail crit\n");
+    mixed(&["-t", "--time-format=raw"])
+        .no_stderr()
+        .stdout_contains("[    1.500000] mail crit\n");
+}
+
+#[test]
+fn test_numeric_levels_and_facilities() {
+    mixed(&["-l", "0"]).no_stderr().no_stdout();
+    mixed(&["-l", "2,3", "-t"])
+        .no_stderr()
+        .stdout_is("mail crit\ndaemon err back\\slash\n");
+    mixed(&["-l", "crit,3", "-t"])
+        .no_stderr()
+        .stdout_is("mail crit\ndaemon err back\\slash\n");
+    mixed(&["-f", "3", "-t"])
+        .no_stderr()
+        .stdout_is("daemon err back\\slash\n");
+    new_ucmd!()
+        .args(&["-l", "8"])
+        .fails()
+        .code_is(1)
+        .stderr_only("dmesg: unknown level '8'\n");
+    new_ucmd!()
+        .args(&["-f", "12"])
+        .fails()
+        .code_is(1)
+        .stderr_only("dmesg: unknown facility '12'\n");
+}
+
+#[test]
+fn test_json_decode() {
+    mixed(&["-J", "-x", "-l", "crit"])
+        .no_stderr()
+        .stdout_contains("\"fac\": \"mail\",\n         \"pri\": \"crit\",");
+    mixed(&["-J", "-l", "crit"])
+        .no_stderr()
+        .stdout_contains("\"pri\": 18,");
+}
+
+#[test]
+fn test_unprintable_stays_escaped() {
+    new_ucmd!()
+        .args(&["-K", "kmsg.input.3", "-t"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(
+            "zero a\nzero b\none us\n\
+             esc \\x1b[0m \\x7f \\xZZ \\x4 \\x41 \\xff end\\x\n\
+             c1 \\xc2\\x9b end\n",
+        );
+}
+
+#[test]
+fn test_delta_stays_zero_while_timestamps_are_zero() {
+    new_ucmd!()
+        .args(&["-K", "kmsg.input.3", "-d"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("[    0.000001 <    0.000000>] one us\n")
+        .stdout_contains("[    1.000001 <    1.000000>] esc");
+    new_ucmd!()
+        .args(&["-K", "kmsg.input.3", "-e", "-d"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("[<    0.000000>] one us\n");
+}
+
+#[test]
+fn test_repeated_flags_and_signed_numbers() {
+    mixed(&["-x", "-x", "-k", "-k", "-d", "-d"]).code_is(0);
+    mixed(&["-r", "-r", "-u", "-u"]).code_is(0);
+    new_ucmd!()
+        .args(&["-f", "+3"])
+        .fails()
+        .code_is(1)
+        .stderr_only("dmesg: unknown facility '+3'\n");
+}
