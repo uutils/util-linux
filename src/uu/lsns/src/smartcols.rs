@@ -8,9 +8,10 @@ use std::ptr::NonNull;
 use std::{io, ptr};
 
 use smartcols_sys::{
-    libscols_column, libscols_line, libscols_table, scols_init_debug, scols_line_set_data,
-    scols_new_table, scols_print_table, scols_table_enable_noheadings, scols_table_new_column,
-    scols_table_new_line, scols_unref_table,
+    libscols_column, libscols_line, libscols_table, scols_column_set_json_type, scols_init_debug,
+    scols_line_set_data, scols_new_table, scols_print_table, scols_table_enable_json,
+    scols_table_enable_noheadings, scols_table_enable_raw, scols_table_new_column,
+    scols_table_new_line, scols_table_set_name, scols_unref_table,
 };
 
 use crate::errors::LsnsError;
@@ -49,6 +50,21 @@ pub(crate) trait TableOperations: Sized {
         let no_headings = c_int::from(!enable);
         let r = unsafe { scols_table_enable_noheadings(self.as_ptr(), no_headings) };
         LsnsError::io_from_neg_errno("scols_table_enable_noheadings", r).map(|_| ())
+    }
+
+    fn enable_raw(&mut self, enable: bool) -> Result<(), LsnsError> {
+        let r = unsafe { scols_table_enable_raw(self.as_ptr(), c_int::from(enable)) };
+        LsnsError::io_from_neg_errno("scols_table_enable_raw", r).map(|_| ())
+    }
+
+    fn enable_json(&mut self, enable: bool) -> Result<(), LsnsError> {
+        let r = unsafe { scols_table_enable_json(self.as_ptr(), c_int::from(enable)) };
+        LsnsError::io_from_neg_errno("scols_table_enable_json", r).map(|_| ())
+    }
+
+    fn set_name(&mut self, name: &CStr) -> Result<(), LsnsError> {
+        let r = unsafe { scols_table_set_name(self.as_ptr(), name.as_ptr()) };
+        LsnsError::io_from_neg_errno("scols_table_set_name", r).map(|_| ())
     }
 
     fn new_column(
@@ -90,3 +106,10 @@ impl LineRef {
 
 #[repr(transparent)]
 pub(crate) struct ColumnRef(NonNull<libscols_column>);
+
+impl ColumnRef {
+    pub(crate) fn set_json_type(&mut self, json_type: c_uint) -> Result<(), LsnsError> {
+        let r = unsafe { scols_column_set_json_type(self.0.as_ptr(), json_type as c_int) };
+        LsnsError::io_from_neg_errno("scols_column_set_json_type", r).map(|_| ())
+    }
+}
