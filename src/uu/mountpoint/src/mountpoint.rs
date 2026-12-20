@@ -152,8 +152,10 @@ fn print_block_devno(path: &str, quiet: bool) -> UResult<()> {
 }
 
 #[cfg(windows)]
-fn print_block_devno(path: &str) -> UResult<()> {
-    uucore::show_error!("{path}: not a block device");
+fn print_block_devno(path: &str, quiet: bool) -> UResult<()> {
+    if !quiet {
+        uucore::show_error!("{path}: not a block device");
+    }
     set_exit_code(32);
     Ok(())
 }
