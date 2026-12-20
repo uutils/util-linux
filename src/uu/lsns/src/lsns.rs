@@ -646,8 +646,6 @@ fn display_namespaces(lsns: &Lsns) -> Result<(), LsnsError> {
     // Build process lookup map for O(1) access by PID
     let process_map: HashMap<i32, &Process> = lsns.processes.iter().map(|p| (p.pid, p)).collect();
 
-    // Namespaces to show, after the --persistent, --type and --task filters
-    let mut selected: Vec<&Namespace> = Vec::new();
     for ns in &lsns.namespaces {
         if lsns.persistent && ns.nprocs != 0 {
             continue;
@@ -669,10 +667,6 @@ fn display_namespaces(lsns: &Lsns) -> Result<(), LsnsError> {
             continue;
         }
 
-        selected.push(ns);
-    }
-
-    for ns in selected {
         // Find representative process using O(1) HashMap lookup
         let rep_pid = ns.representative_pid.unwrap_or(0);
         let rep_proc = process_map.get(&rep_pid).copied();

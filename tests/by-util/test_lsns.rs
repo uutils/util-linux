@@ -287,6 +287,13 @@ fn test_list_output_is_the_default() {
         .stdout_move_str();
     // the count of processes can change between the two runs
     assert_eq!(default.lines().count(), list.lines().count());
+    // and so can the width of the columns: compare the names only
+    let header = |out: &str| -> Vec<String> {
+        let line = out.lines().next().unwrap();
+        line.split_whitespace().map(String::from).collect()
+    };
+    assert_eq!(header(&default), header(&list));
+    assert_eq!(header(&default)[..3], ["NS", "TYPE", "NPROCS"]);
 }
 
 #[test]
