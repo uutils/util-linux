@@ -1798,6 +1798,7 @@ name = "uu_mountpoint"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "libc",
  "uucore",
 ]
 

@@ -9,6 +9,9 @@ edition = "2021"
 uucore = { workspace = true }
 clap = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [lib]
 path = "src/mountpoint.rs"
 
