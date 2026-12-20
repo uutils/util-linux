@@ -6,7 +6,6 @@
 use clap::{crate_version, Command};
 use clap::{Arg, ArgAction};
 use std::env;
-#[cfg(not(windows))]
 use std::fs;
 #[cfg(not(windows))]
 use std::os::unix::fs::MetadataExt;
@@ -53,16 +52,10 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
 /// With --nofollow a symbolic link is judged as the link itself, which is never a
 /// mount point, instead of what it points to.
-#[cfg(not(windows))]
 fn check_path(path: &str, nofollow: bool) -> std::io::Result<bool> {
     if nofollow && fs::symlink_metadata(path)?.file_type().is_symlink() {
         return Ok(false);
     }
-    is_mountpoint(path)
-}
-
-#[cfg(windows)]
-fn check_path(path: &str, _nofollow: bool) -> std::io::Result<bool> {
     is_mountpoint(path)
 }
 
