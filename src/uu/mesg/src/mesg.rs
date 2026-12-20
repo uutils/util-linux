@@ -5,14 +5,14 @@
 
 use clap::{crate_version, Arg, ArgAction, ArgMatches, Command};
 #[cfg(target_family = "unix")]
-use uucore::error::{set_exit_code, UIoError, USimpleError};
+use uucore::error::{set_exit_code, UIoError, USimpleError, UUsageError};
 use uucore::{error::UResult, format_usage, help_about, help_usage};
 
 const ABOUT: &str = help_about!("mesg.md");
 const USAGE: &str = help_usage!("mesg.md");
 
 #[cfg(target_family = "unix")]
-pub fn do_mesg(matches: &ArgMatches, enable: Option<&str>) -> UResult<()> {
+pub fn do_mesg(matches: &ArgMatches, enable: Option<bool>) -> UResult<()> {
     use nix::sys::stat::{fchmod, fstat, Mode};
     use std::io;
     use std::{io::IsTerminal, os::fd::AsFd};
@@ -26,20 +26,20 @@ pub fn do_mesg(matches: &ArgMatches, enable: Option<&str>) -> UResult<()> {
             let st = fstat(fd.as_fd()).map_err(|e| USimpleError::new(1, e.desc()))?;
             if let Some(enable) = enable {
                 // Both the group and the others write bits are changed.
-                let new_mode = if enable == "y" {
+                let new_mode = if enable {
                     st.st_mode | 0o022
                 } else {
                     st.st_mode & !0o022
                 };
                 fchmod(fd.as_fd(), Mode::from_bits_retain(new_mode))
                     .map_err(|e| USimpleError::new(1, e.desc()))?;
-                if enable == "n" {
+                if !enable {
                     set_exit_code(1);
                 }
                 if matches.get_flag("verbose") {
                     println!(
                         "write access to your terminal is {}",
-                        if enable == "y" { "allowed" } else { "denied" }
+                        if enable { "allowed" } else { "denied" }
                     );
                 }
             } else if st.st_mode & 0o022 != 0 {
@@ -60,19 +60,13 @@ pub fn do_mesg(matches: &ArgMatches, enable: Option<&str>) -> UResult<()> {
 /// Like the reference, only the first letter of the argument matters, in
 /// either case, and anything after the first argument is ignored.
 #[cfg(target_family = "unix")]
-fn parse_enable(matches: &ArgMatches) -> UResult<Option<&'static str>> {
+fn parse_enable(matches: &ArgMatches) -> UResult<Option<bool>> {
     match matches.get_one::<String>("enable") {
         None => Ok(None),
         Some(arg) => match arg.chars().next() {
-            Some('y' | 'Y') => Ok(Some("y")),
-            Some('n' | 'N') => Ok(Some("n")),
-            _ => Err(USimpleError::new(
-                1,
-                format!(
-                    "invalid argument: {arg}\nTry '{} --help' for more information.",
-                    uucore::util_name()
-                ),
-            )),
+            Some('y' | 'Y') => Ok(Some(true)),
+            Some('n' | 'N') => Ok(Some(false)),
+            _ => Err(UUsageError::new(1, format!("invalid argument: {arg}"))),
         },
     }
 }

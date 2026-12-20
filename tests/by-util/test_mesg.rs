@@ -81,9 +81,17 @@ fn test_only_the_first_letter_counts() {
 fn test_invalid_argument_message() {
     for arg in ["x", ""] {
         let (result, mode) = on_pty(0o620, &[arg]);
-        result.code_is(1).no_stdout().stderr_is(format!(
-            "mesg: invalid argument: {arg}\nTry 'mesg --help' for more information.\n"
-        ));
+        // The hint names the binary as it was run (`util-linux mesg` here).
+        let result = result.code_is(1).no_stdout();
+        let stderr = result.stderr_str();
+        assert!(
+            stderr.starts_with(&format!("mesg: invalid argument: {arg}\nTry '")),
+            "{stderr}"
+        );
+        assert!(
+            stderr.ends_with("mesg --help' for more information.\n"),
+            "{stderr}"
+        );
         assert_eq!(mode, 0o620);
     }
 }
