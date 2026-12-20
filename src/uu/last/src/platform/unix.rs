@@ -7,7 +7,7 @@ use crate::options;
 use crate::uu_app;
 
 use uucore::error::UIoError;
-use uucore::error::UResult;
+use uucore::error::{strip_errno, UResult};
 
 use uucore::error::USimpleError;
 use uucore::utmpx::time::{OffsetDateTime, UtcOffset};
@@ -87,11 +87,9 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     // Name the file when it cannot be opened, like util-linux.
     if let Err(e) = fs::File::open(&file) {
-        let text = e.to_string();
-        let reason = text.split(" (os error").next().unwrap_or(&text);
         return Err(USimpleError::new(
             1,
-            format!("cannot open {file}: {reason}"),
+            format!("cannot open {file}: {}", strip_errno(&e)),
         ));
     }
 
