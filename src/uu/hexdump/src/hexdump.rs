@@ -243,9 +243,15 @@ fn parse_number(arg: &str, what: &str) -> UResult<u64> {
         |reason: &str| USimpleError::new(1, format!("failed to parse {what}: '{arg}': {reason}"));
     let trimmed = arg.trim_start();
     let trimmed = trimmed.strip_prefix('+').unwrap_or(trimmed);
-    let normalized = trimmed.replacen("0X", "0x", 1);
-    let mut normalized = normalized;
+    let mut normalized = trimmed.replacen("0X", "0x", 1);
     if !normalized.starts_with(|c: char| c.is_ascii_digit()) {
+        return Err(invalid("Invalid argument"));
+    }
+    // The unit letter is what precedes an optional `i` and an optional `b`/`B`:
+    // `R` and `Q` are not units, whatever their spelling (`1Rb`, `1QiB`, `1rib`).
+    let unit = normalized.strip_suffix(['b', 'B']).unwrap_or(&normalized);
+    let unit = unit.strip_suffix(['i', 'I']).unwrap_or(unit);
+    if unit.ends_with(['r', 'R', 'q', 'Q']) {
         return Err(invalid("Invalid argument"));
     }
     if normalized.ends_with('b') {
@@ -261,9 +267,6 @@ fn parse_number(arg: &str, what: &str) -> UResult<u64> {
             normalized.pop();
             normalized.push('B');
         }
-    }
-    if normalized.ends_with(|c| "rRqQ".contains(c)) || normalized.to_lowercase().ends_with("rib") {
-        return Err(invalid("Invalid argument"));
     }
     match parse_size::parse_size_u64(&normalized) {
         Ok(value) => Ok(value),

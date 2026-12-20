@@ -451,16 +451,16 @@ fn test_hexdump_unit_spellings() {
         ("1Kib", "0000400"),
         ("0x1kb", "00003e8"),
     ] {
-        scene
+        let output = scene
             .ucmd()
             .args(&["-s", arg, "input"])
             .succeeds()
-            .stdout_str()
-            .starts_with(end)
-            .then_some(())
-            .expect("unexpected first offset");
+            .stdout_move_str();
+        assert!(output.starts_with(end), "{arg}");
     }
-    for arg in ["kb", "1R", "1Q"] {
+    for arg in [
+        "kb", "1R", "1Q", "1RB", "1QB", "1Rb", "1Qb", "1RiB", "1QiB", "1rib", "1qib",
+    ] {
         new_ucmd!()
             .args(&["-n", arg])
             .fails()
