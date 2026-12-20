@@ -11,6 +11,32 @@ fn test_invalid_arg() {
 }
 
 #[test]
+fn test_help_usage() {
+    let stdout = new_ucmd!()
+        .arg("--help")
+        .succeeds()
+        .stdout_str()
+        .to_string();
+    let usage_lines: Vec<_> = stdout
+        .split("\n\n")
+        .find(|block| block.starts_with("Usage: "))
+        .unwrap()
+        .lines()
+        .collect();
+    assert_eq!(usage_lines.len(), 2, "usage: {usage_lines:?}");
+    assert!(
+        usage_lines[0].ends_with("mountpoint [-d|-q] directory|file"),
+        "usage: {:?}",
+        usage_lines[0]
+    );
+    assert!(
+        usage_lines[1].ends_with("mountpoint -x device"),
+        "usage: {:?}",
+        usage_lines[1]
+    );
+}
+
+#[test]
 #[cfg(unix)]
 fn test_root_is_a_mountpoint() {
     new_ucmd!()

@@ -6,10 +6,10 @@
 use chrono::{Datelike, Local, NaiveDate, Weekday};
 use clap::{crate_version, value_parser, Arg, ArgAction, ArgMatches, Command};
 use std::io::IsTerminal;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
-const ABOUT: &str = help_about!("cal.md");
-const USAGE: &str = help_usage!("cal.md");
+const ABOUT: &str = "Display a calendar";
+const USAGE: &str = "{} [options] [[[day] month] year]";
 
 #[derive(Debug, PartialEq, Eq)]
 enum DisplayMode {
