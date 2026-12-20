@@ -152,7 +152,6 @@ impl CacheSize {
     }
 }
 
-// TODO: respect `--hex` option and output the bitmask instead of human-readable range
 pub fn read_online_cpus(root: &Path) -> UResult<String> {
     let path = system_path(root, "/sys/devices/system/cpu/online");
 
