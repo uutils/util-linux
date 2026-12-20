@@ -69,7 +69,7 @@ impl CpuInfos {
 struct OutputOptions {
     bytes: bool,
     json: bool,
-    _hex: bool,
+    hex: bool,
 }
 
 #[uucore::main]
@@ -78,7 +78,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let output_opts = OutputOptions {
         bytes: matches.get_flag(options::BYTES),
-        _hex: matches.get_flag(options::HEX),
+        hex: matches.get_flag(options::HEX),
         json: matches.get_flag(options::JSON),
     };
 
@@ -109,7 +109,11 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let mut cores_info = CpuInfo::new("CPU(s)", &format!("{}", cpu_topology.cpus.len()));
 
     let online_cpus = cpu_set::CpuSet::parse(&sysfs::read_online_cpus(sysroot)?)?;
-    cores_info.add_child(CpuInfo::new("On-line CPU(s) list", &online_cpus.to_list()));
+    if output_opts.hex {
+        cores_info.add_child(CpuInfo::new("On-line CPU(s) mask", &online_cpus.to_hex()));
+    } else {
+        cores_info.add_child(CpuInfo::new("On-line CPU(s) list", &online_cpus.to_list()));
+    }
 
     cpu_infos.push(cores_info);
 

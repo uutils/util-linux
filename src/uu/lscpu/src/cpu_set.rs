@@ -58,6 +58,34 @@ impl CpuSet {
 
         parts.join(",")
     }
+
+    /// Format the set as a lowercase hexadecimal CPU mask.
+    ///
+    /// CPU `n` corresponds to bit `n` of the mask, without a leading `0x` or
+    /// leading zeroes. An empty set is formatted as `0`.
+    pub fn to_hex(&self) -> String {
+        let Some(&max_cpu) = self.cpus.last() else {
+            return "0".to_string();
+        };
+
+        let max_nibble = max_cpu / 4;
+        let mut out = String::with_capacity(max_nibble + 1);
+
+        for nibble in (0..=max_nibble).rev() {
+            let mut value = 0u32;
+
+            for bit in 0..4 {
+                let cpu = nibble * 4 + bit;
+                if self.cpus.contains(&cpu) {
+                    value |= 1 << bit;
+                }
+            }
+
+            out.push(char::from_digit(value, 16).expect("value is a valid hex digit"));
+        }
+
+        out
+    }
 }
 
 impl FromStr for CpuSet {
@@ -164,5 +192,41 @@ mod tests {
             CpuSet::parse("8,1-3,5,10-11").unwrap().to_list(),
             "1-3,5,8,10-11"
         );
+    }
+
+    #[test]
+    fn test_to_hex() {
+        assert_eq!(CpuSet::parse("").unwrap().to_hex(), "0");
+        assert_eq!(CpuSet::parse("0").unwrap().to_hex(), "1");
+        assert_eq!(CpuSet::parse("0-1").unwrap().to_hex(), "3");
+        assert_eq!(CpuSet::parse("4").unwrap().to_hex(), "10");
+        assert_eq!(CpuSet::parse("0,6").unwrap().to_hex(), "41");
+        assert_eq!(
+            CpuSet::parse("0,4,8,12,16,20,24,28").unwrap().to_hex(),
+            "11111111"
+        );
+        assert_eq!(CpuSet::parse("0,63").unwrap().to_hex(), "8000000000000001");
+        assert_eq!(
+            CpuSet::parse("128").unwrap().to_hex(),
+            format!("1{}", "0".repeat(32))
+        );
+    }
+
+    #[test]
+    fn test_to_hex_round_trip_through_bits() {
+        let set = CpuSet::parse("1,2,5,9,10,31,32,130").unwrap();
+        let hex = set.to_hex();
+
+        let mut decoded = BTreeSet::new();
+        for (nibble, digit) in hex.chars().rev().enumerate() {
+            let value = digit.to_digit(16).unwrap();
+            for bit in 0..4 {
+                if value & (1 << bit) != 0 {
+                    decoded.insert(nibble * 4 + bit);
+                }
+            }
+        }
+
+        assert!(decoded.iter().copied().eq(set.iter()));
     }
 }

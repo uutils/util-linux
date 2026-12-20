@@ -116,9 +116,19 @@ fn test_invalid_arg() {
 }
 
 #[test]
-#[ignore = "not yet implemented"]
+#[cfg(target_os = "linux")]
 fn test_hex() {
-    new_ucmd!().arg("--hex").succeeds().stdout_contains("0x");
+    let test_root = TestSysCpu::new();
+
+    let res = new_ucmd!()
+        .arg("--hex")
+        .arg("-s")
+        .arg(test_root.path())
+        .succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "On-line CPU(s) mask", "3");
+    assert!(!stdout.contains("On-line CPU(s) list"));
 }
 
 #[test]
