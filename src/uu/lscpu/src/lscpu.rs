@@ -17,6 +17,7 @@ mod options {
     pub const SYSROOT: &str = "sysroot";
 }
 
+mod cpu_set;
 mod sysfs;
 
 const ABOUT: &str = "display information about the CPU architecture";
@@ -107,10 +108,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let cpu_topology = sysfs::CpuTopology::new(sysroot)?;
     let mut cores_info = CpuInfo::new("CPU(s)", &format!("{}", cpu_topology.cpus.len()));
 
-    cores_info.add_child(CpuInfo::new(
-        "On-line CPU(s) list",
-        &sysfs::read_online_cpus(sysroot)?,
-    ));
+    let online_cpus = cpu_set::CpuSet::parse(&sysfs::read_online_cpus(sysroot)?)?;
+    cores_info.add_child(CpuInfo::new("On-line CPU(s) list", &online_cpus.to_list()));
 
     cpu_infos.push(cores_info);
 

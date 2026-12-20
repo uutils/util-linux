@@ -433,6 +433,19 @@ fn test_sysroot_invalid_cpu_list() {
 
 #[test]
 #[cfg(target_os = "linux")]
+fn test_sysroot_cpu_list_is_canonicalized() {
+    let test_root = TestSysCpu::new();
+    test_root.write_relative("sys/devices/system/cpu/online", "1,0,1\n");
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "CPU(s)", "2");
+    assert_field(stdout, "On-line CPU(s) list", "0-1");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
 fn test_sysroot_empty_cpu_list() {
     let test_root = TestSysCpu::new();
     test_root.write_relative("sys/devices/system/cpu/online", "\n");
