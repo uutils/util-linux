@@ -176,13 +176,57 @@ fn print_months_side_by_side(months: &[NaiveDate], options: &CalOptions) {
     }
 }
 
-fn us_week_number(date: NaiveDate) -> i64 {
-    let jan1 = NaiveDate::from_ymd_opt(date.year(), 1, 1).unwrap();
+fn is_leap_year(year: i32) -> bool {
+    year % 4 == 0 && (year < 1752 || year % 100 != 0 || year % 400 == 0)
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+fn is_skipped_by_reform(year: i32, month: u32, day: u32) -> bool {
+    year == 1752 && month == 9 && (3..=13).contains(&day)
+}
+
+fn day_of_year(year: i32, month: u32, day: u32) -> u32 {
+    (1..month).map(|m| days_in_month(year, m)).sum::<u32>() + day
+}
+
+fn to_gregorian(year: i32, month: u32, day: u32) -> NaiveDate {
+    if (year, month, day) >= (1752, 9, 14) {
+        return NaiveDate::from_ymd_opt(year, month, day).unwrap();
+    }
+    let a = (14 - month as i64) / 12;
+    let y = year as i64 + 4800 - a;
+    let m = month as i64 + 12 * a - 3;
+    let julian_day = day as i64 + (153 * m + 2) / 5 + 365 * y + y.div_euclid(4) - 32083;
+    NaiveDate::from_num_days_from_ce_opt((julian_day - 1721425) as i32).unwrap()
+}
+
+fn us_week_number(year: i32, date: NaiveDate) -> i64 {
+    let jan1 = to_gregorian(year, 1, 1);
 
     let days_before = jan1.weekday().num_days_from_sunday();
     let first_sunday = jan1 - chrono::Duration::days(days_before as i64);
 
     (date - first_sunday).num_days() / 7 + 1
+}
+
+fn iso_week_number(year: i32, date: NaiveDate) -> i64 {
+    let thursday = date + chrono::Duration::days(3 - date.weekday().num_days_from_monday() as i64);
+    let week_year = if thursday < to_gregorian(year, 1, 1) {
+        year - 1
+    } else if thursday >= to_gregorian(year + 1, 1, 1) {
+        year + 1
+    } else {
+        year
+    };
+    (thursday - to_gregorian(week_year, 1, 1)).num_days() / 7 + 1
 }
 
 fn get_weekday_abbreviations(start_weekday: Weekday, length: usize) -> Vec<String> {
@@ -202,7 +246,7 @@ fn generate_month_lines(date: NaiveDate, options: &CalOptions) -> Vec<String> {
     let fmt = if options.display_mode == DisplayMode::Year {
         "%B"
     } else {
-        "%B %Y"
+        "%B %-Y"
     };
     let mut lines = vec![format!("{:^width$}", date.format(fmt), width = line_width)];
 
@@ -218,31 +262,40 @@ fn generate_month_lines(date: NaiveDate, options: &CalOptions) -> Vec<String> {
         get_weekday_abbreviations(week_start, day_width).join(" ")
     ));
 
-    let mut d = NaiveDate::from_ymd_opt(date.year(), date.month(), 1).unwrap();
+    let (year, month) = (date.year(), date.month());
     let mut current_line = String::new();
-    while d.month() == date.month() {
+    for day in
+        (1..=days_in_month(year, month)).filter(|&day| !is_skipped_by_reform(year, month, day))
+    {
+        let d = to_gregorian(year, month, day);
         if options.week_numbers && current_line.is_empty() {
             if options.monday_first {
-                current_line.push_str(&format!("{:2} ", d.iso_week().week()));
+                current_line.push_str(&format!("{:2} ", iso_week_number(year, d)));
             } else {
-                current_line.push_str(&format!("{:2} ", us_week_number(d)));
+                current_line.push_str(&format!("{:2} ", us_week_number(year, d)));
             }
         }
 
         // Space pad the days that belong to the same week but in previous month
-        if d.day() == 1 {
+        if day == 1 {
             let num_padding_days = (d - d.week(week_start).first_day()).num_days() as usize;
             current_line.push_str(&" ".repeat(num_padding_days * (day_width + 1)));
         }
 
         let day_str = if options.julian {
-            format!("{:width$}", d.ordinal(), width = day_width)
+            format!(
+                "{:width$}",
+                day_of_year(year, month, day),
+                width = day_width
+            )
         } else {
-            format!("{:width$}", d.day(), width = day_width)
+            format!("{:width$}", day, width = day_width)
         };
 
         // Apply reverse video attribute to the highlighted day
-        let formatted_day = if options.color && options.highlight_date == d {
+        let formatted_day = if options.color
+            && NaiveDate::from_ymd_opt(year, month, day) == Some(options.highlight_date)
+        {
             format!("\x1b[7m{}\x1b[0m", day_str)
         } else {
             day_str
@@ -250,9 +303,7 @@ fn generate_month_lines(date: NaiveDate, options: &CalOptions) -> Vec<String> {
 
         current_line.push_str(&format!("{} ", formatted_day));
 
-        d += chrono::Duration::days(1);
-
-        if d.weekday() == week_start {
+        if d.weekday().succ() == week_start {
             lines.push(current_line.trim_end().to_string());
             current_line.clear();
         }

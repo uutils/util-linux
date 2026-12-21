@@ -192,3 +192,147 @@ fn test_color() {
         .succeeds()
         .stdout_is(expected.join(""));
 }
+
+#[test]
+fn test_gregorian_reform_1752() {
+    let expected = [
+        "   September 1752   \n",
+        "Su Mo Tu We Th Fr Sa\n",
+        "       1  2 14 15 16\n",
+        "17 18 19 20 21 22 23\n",
+        "24 25 26 27 28 29 30\n",
+        "                    \n",
+        "                    \n",
+        "                    \n",
+    ];
+    new_ucmd!()
+        .args(&["9", "1752"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_julian_leap_year_before_reform() {
+    let expected = [
+        "   February 1700    \n",
+        "Su Mo Tu We Th Fr Sa\n",
+        "             1  2  3\n",
+        " 4  5  6  7  8  9 10\n",
+        "11 12 13 14 15 16 17\n",
+        "18 19 20 21 22 23 24\n",
+        "25 26 27 28 29      \n",
+        "                    \n",
+    ];
+    new_ucmd!()
+        .args(&["2", "1700"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_day_of_year_across_reform() {
+    let expected = [
+        "      September 1752       \n",
+        "Sun Mon Tue Wed Thu Fri Sat\n",
+        "        245 246 258 259 260\n",
+        "261 262 263 264 265 266 267\n",
+        "268 269 270 271 272 273 274\n",
+        "                           \n",
+        "                           \n",
+        "                           \n",
+    ];
+    new_ucmd!()
+        .args(&["-j", "9", "1752"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_week_numbers_across_reform() {
+    let expected = [
+        "    September 1752     \n",
+        "   Mo Tu We Th Fr Sa Su\n",
+        "36     1  2 14 15 16 17\n",
+        "37 18 19 20 21 22 23 24\n",
+        "38 25 26 27 28 29 30   \n",
+        "                       \n",
+        "                       \n",
+        "                       \n",
+    ];
+    new_ucmd!()
+        .args(&["-w", "-m", "9", "1752"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_month_after_reform_1752() {
+    let expected = [
+        "   December 1752    \n",
+        "Su Mo Tu We Th Fr Sa\n",
+        "                1  2\n",
+        " 3  4  5  6  7  8  9\n",
+        "10 11 12 13 14 15 16\n",
+        "17 18 19 20 21 22 23\n",
+        "24 25 26 27 28 29 30\n",
+        "31                  \n",
+    ];
+    new_ucmd!()
+        .args(&["12", "1752"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_us_week_numbers_across_reform() {
+    let expected = [
+        "    September 1752     \n",
+        "   Su Mo Tu We Th Fr Sa\n",
+        "36        1  2 14 15 16\n",
+        "37 17 18 19 20 21 22 23\n",
+        "38 24 25 26 27 28 29 30\n",
+        "                       \n",
+        "                       \n",
+        "                       \n",
+    ];
+    new_ucmd!()
+        .args(&["-w", "9", "1752"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_first_year() {
+    let expected = [
+        "     January 1      \n",
+        "Su Mo Tu We Th Fr Sa\n",
+        "                   1\n",
+        " 2  3  4  5  6  7  8\n",
+        " 9 10 11 12 13 14 15\n",
+        "16 17 18 19 20 21 22\n",
+        "23 24 25 26 27 28 29\n",
+        "30 31               \n",
+    ];
+    new_ucmd!()
+        .args(&["1", "1"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_monday_first_julian_leap_year() {
+    let expected = [
+        "   February 1700    \n",
+        "Mo Tu We Th Fr Sa Su\n",
+        "          1  2  3  4\n",
+        " 5  6  7  8  9 10 11\n",
+        "12 13 14 15 16 17 18\n",
+        "19 20 21 22 23 24 25\n",
+        "26 27 28 29         \n",
+        "                    \n",
+    ];
+    new_ucmd!()
+        .args(&["-m", "2", "1700"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
