@@ -249,6 +249,30 @@ fn test_json_bytes() {
 }
 
 #[test]
+fn test_json_output_all() {
+    // NODE is a JSON number, like SIZE with --bytes.
+    let test_root = TestSysMemory::new();
+    sysroot_test_with_args(
+        &test_root,
+        "test_lsmem_json_output_all.expected",
+        &["-J", "--output-all"],
+    );
+}
+
+#[test]
+fn test_json_empty_zones() {
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(0, "valid_zones", None);
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,ZONES", "-J"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("\"zones\": null");
+}
+
+#[test]
 fn test_json_noheadings() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(
@@ -260,7 +284,7 @@ fn test_json_noheadings() {
 
 #[test]
 fn test_node_missing() {
-    // Without any node entry, NODE is empty.
+    // Without any node entry, NODE is empty (null in JSON).
     let test_root = TestSysMemory::new();
     for i in MEMORY_BLOCK_IDS {
         std::fs::remove_dir_all(test_root.block_dir(i).join("node0")).unwrap();
@@ -275,6 +299,13 @@ fn test_node_missing() {
             "BLOCK=\"0-6\" NODE=\"\"\n",
             "BLOCK=\"32-149\" NODE=\"\"\n",
         ));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "-J"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("\"node\": null");
 }
 
 #[test]
@@ -454,6 +485,14 @@ fn test_removable_offline() {
             "BLOCK=\"32-40\" REMOVABLE=\"\" STATE=\"offline\"\n",
             "BLOCK=\"41-149\" REMOVABLE=\"yes\" STATE=\"online\"\n",
         ));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&args)
+        .arg("-J")
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("\"removable\": false");
 }
 
 #[test]

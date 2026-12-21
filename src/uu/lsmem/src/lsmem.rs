@@ -632,34 +632,48 @@ fn print_table(lsmem: &Lsmem, opts: &Options) {
     }
 }
 
+fn json_value(row: &TableRow, column: Column, bytes: bool) -> serde_json::Value {
+    let raw = row.get_value(column);
+    match column {
+        // util-linux lsmem prints REMOVABLE as false when "no" or empty (not online).
+        Column::Removable => serde_json::Value::Bool(raw == "yes"),
+        _ if raw.is_empty() => serde_json::Value::Null,
+        Column::Node => serde_json::Value::Number(raw.parse().unwrap()),
+        Column::Size if bytes => serde_json::Value::Number(raw.parse().unwrap()),
+        _ => serde_json::Value::String(raw.to_owned()),
+    }
+}
+
 fn print_json(lsmem: &Lsmem, opts: &Options) {
     let table_rows = create_table_rows(lsmem, opts);
-    let mut memory_records = Vec::new();
 
-    for row in table_rows {
-        let mut record = serde_json::Map::new();
-        for &column in &opts.columns {
-            record.insert(
-                column.get_name().to_lowercase(),
-                if column == Column::Size && opts.bytes {
-                    serde_json::Value::Number(row.get_value(column).parse().unwrap())
+    // Emit 3-space indentation and "},{" between rows directly to match util-linux lsmem.
+    println!("{{");
+    if table_rows.is_empty() {
+        println!("   \"memory\": []");
+    } else {
+        println!("   \"memory\": [");
+        for (row_idx, row) in table_rows.iter().enumerate() {
+            if row_idx == 0 {
+                println!("      {{");
+            } else {
+                println!("      }},{{");
+            }
+            for (col_idx, &column) in opts.columns.iter().enumerate() {
+                let key = column.get_name().to_ascii_lowercase();
+                let value = json_value(row, column, opts.bytes);
+                let comma = if col_idx + 1 < opts.columns.len() {
+                    ","
                 } else {
-                    serde_json::Value::String(row.get_value(column).to_owned())
-                },
-            );
+                    ""
+                };
+                println!("         \"{key}\": {value}{comma}");
+            }
         }
-        memory_records.push(serde_json::Value::Object(record));
+        println!("      }}");
+        println!("   ]");
     }
-
-    let table_json = serde_json::json!({ "memory": memory_records });
-
-    let mut table_json_string = serde_json::to_string_pretty(&table_json)
-        .unwrap()
-        .replace("  ", "   ") // Ident 3 spaces
-        .replace("},\n      {", "},{"); // Remove newlines between '}, {'
-    table_json_string = table_json_string.replace("\"yes\"", "true");
-    table_json_string = table_json_string.replace("\"no\"", "false");
-    println!("{table_json_string}");
+    println!("}}");
 }
 
 fn print_pairs(lsmem: &Lsmem, opts: &Options) {
