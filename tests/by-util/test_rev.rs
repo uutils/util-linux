@@ -80,3 +80,33 @@ fn test_non_existing_and_existing_file() {
         .stderr_contains("cannot open non_existing_file: No such file or directory")
         .stdout_is("A elif");
 }
+
+#[test]
+#[cfg(unix)]
+fn test_stdin_read_error() {
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    at.mkdir("dir");
+
+    ucmd.set_stdin(std::fs::File::open(at.plus("dir")).unwrap())
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("rev: cannot read stdin: Is a directory\n");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_write_error() {
+    let dev_full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+
+    new_ucmd!()
+        .pipe_in("abc\ndef\n")
+        .set_stdout(dev_full)
+        .fails()
+        .code_is(1)
+        .stderr_is("rev: write error: No space left on device\n");
+}
