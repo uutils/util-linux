@@ -79,23 +79,16 @@ enum Column {
     Zones,
 }
 
-impl ValueEnum for Column {
-    fn value_variants<'a>() -> &'a [Self] {
-        &[
-            Column::Range,
-            Column::Size,
-            Column::State,
-            Column::Removable,
-            Column::Block,
-            Column::Node,
-            Column::Zones,
-        ]
-    }
-
-    fn to_possible_value(&self) -> Option<PossibleValue> {
-        Some(PossibleValue::new(self.get_name()))
-    }
-}
+/// All supported output columns, in display order for `--output-all`.
+const ALL_COLUMNS: &[Column] = &[
+    Column::Range,
+    Column::Size,
+    Column::State,
+    Column::Removable,
+    Column::Block,
+    Column::Node,
+    Column::Zones,
+];
 
 /// Default columns to display if none are explicitly specified.
 const DEFAULT_COLUMNS: &[Column] = &[
@@ -110,7 +103,7 @@ impl FromStr for Column {
     type Err = ();
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        Column::value_variants()
+        ALL_COLUMNS
             .iter()
             .copied()
             .find(|col| col.get_name().eq_ignore_ascii_case(input))
@@ -787,21 +780,22 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     opts.json = matches.get_flag(options::JSON);
     opts.pairs = matches.get_flag(options::PAIRS);
     opts.raw = matches.get_flag(options::RAW);
-    opts.columns = matches
-        .get_many::<Column>(options::OUTPUT)
-        .unwrap_or_default()
-        .map(|c| c.to_owned())
-        .collect::<Vec<Column>>();
-
-    // Only respect --output-all if no column list were provided.
-    // --output takes priority over --output-all.
-    if opts.columns.is_empty() {
-        if matches.get_flag(options::OUTPUT_ALL) {
-            opts.columns = Column::value_variants().to_vec();
-        } else {
-            opts.columns = DEFAULT_COLUMNS.to_vec();
-        }
-    }
+    let base_columns = if matches.get_flag(options::OUTPUT_ALL) {
+        ALL_COLUMNS
+    } else {
+        DEFAULT_COLUMNS
+    };
+    opts.columns = match matches.get_one::<String>(options::OUTPUT) {
+        Some(output) => match output.strip_prefix('+') {
+            Some(extra) => {
+                let mut columns = base_columns.to_vec();
+                columns.extend(parse_column_list(extra)?);
+                columns
+            }
+            None => parse_column_list(output)?,
+        },
+        None => base_columns.to_vec(),
+    };
 
     let split_columns = match matches.get_one::<String>(options::SPLIT) {
         Some(split) if split.eq_ignore_ascii_case("none") => Vec::new(),
@@ -910,11 +904,8 @@ pub fn uu_app() -> Command {
                 .short('o')
                 .long("output")
                 .help("output columns")
-                .ignore_case(true)
                 .action(ArgAction::Set)
-                .value_name("list")
-                .value_delimiter(',')
-                .value_parser(EnumValueParser::<Column>::new()),
+                .value_name("list"),
         )
         .arg(
             Arg::new(options::OUTPUT_ALL)
@@ -962,7 +953,7 @@ pub fn uu_app() -> Command {
         )
         .after_help(format!(
             "Available output columns:\n{}",
-            Column::value_variants()
+            ALL_COLUMNS
                 .iter()
                 .map(|col| format!("{:>11}  {}", col.get_name(), col.get_help()))
                 .collect::<Vec<_>>()
