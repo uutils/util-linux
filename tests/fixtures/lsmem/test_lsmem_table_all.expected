@@ -125,6 +125,6 @@ RANGE                                  SIZE  STATE REMOVABLE BLOCK
 0x00000004a0000000-0x00000004a7ffffff  128M online       yes   148
 0x00000004a8000000-0x00000004afffffff  128M online       yes   149
 
-Memory block size:       128M
-Total online memory:    15.6G
-Total offline memory:      0B
+Memory block size:                128M
+Total online memory:             15.6G
+Total offline memory:               0B
