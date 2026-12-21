@@ -537,6 +537,82 @@ fn test_split_state() {
 }
 
 #[test]
+fn test_split_none() {
+    // "none" (in any case) and non-splittable columns both disable splitting.
+    // Vary all splittable attributes across contiguous blocks 0-6.
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(2, "state", Some("offline\n"));
+    test_root.set_block_attr(3, "removable", Some("0\n"));
+    std::fs::remove_dir_all(test_root.block_dir(4).join("node0")).unwrap();
+    write_file_content(&test_root.block_dir(4).join("node1"), ".gitkeep", "");
+    for split in ["none", "NONE", "range", "Range,SIZE,block"] {
+        new_ucmd!()
+            .arg("-s")
+            .arg(test_root.sysroot.path())
+            .args(&["-S", split, "-o", "RANGE,STATE,BLOCK", "--summary=never"])
+            .succeeds()
+            .no_stderr()
+            .stdout_is(concat!(
+                "RANGE                                  STATE  BLOCK\n",
+                "0x0000000000000000-0x0000000037ffffff online    0-6\n",
+                "0x0000000100000000-0x00000004afffffff online 32-149\n",
+            ));
+    }
+}
+
+#[test]
+fn test_split_unknown_column() {
+    // util-linux reports the rest of the list starting at the unknown column.
+    let test_root = TestSysMemory::new();
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-S", "foo,state"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: unknown column: foo,state\n");
+    // "none" is only special on its own.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-S", "state,none"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: unknown column: none\n");
+    // Empty list items are rejected as unknown columns.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-S", "state,,node"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: unknown column: ,node\n");
+}
+
+#[test]
+fn test_split_leading_plus() {
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(2, "state", Some("offline\n"));
+    test_root.set_block_attr(3, "removable", Some("0\n"));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-S", "+state", "-o", "BLOCK,STATE", "-r"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "BLOCK STATE\n",
+            "0-1 online\n",
+            "2 offline\n",
+            "3-6 online\n",
+            "32-149 online\n",
+        ));
+}
+
+#[test]
 fn test_split_zones() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(
