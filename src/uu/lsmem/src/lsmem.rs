@@ -150,14 +150,6 @@ impl Column {
         self != Column::Range
     }
 
-    fn get_width_hint(self) -> usize {
-        if self == Column::Size {
-            5
-        } else {
-            self.get_name().len()
-        }
-    }
-
     fn get_help(self) -> &'static str {
         match self {
             Column::Range => "start and end address of the memory range",
@@ -626,9 +618,14 @@ fn print_table(lsmem: &Lsmem, opts: &Options) {
     let table_rows = create_table_rows(lsmem, opts);
     let mut col_widths = vec![0; opts.columns.len()];
 
-    // Initialize column widths based on pre-defined width hints
-    for (i, column) in opts.columns.iter().enumerate() {
-        col_widths[i] = column.get_width_hint();
+    // util-linux 2.42 lsmem sizes SIZE to its header width when headers are printed,
+    // and keeps a minimum width of 5 with --noheadings.
+    for (i, &column) in opts.columns.iter().enumerate() {
+        col_widths[i] = if opts.noheadings && column == Column::Size {
+            5
+        } else {
+            column.get_name().len()
+        };
     }
 
     // Calculate minimum column widths based on the actual data
