@@ -8,6 +8,8 @@ use std::str::FromStr;
 
 use uucore::error::{UError, UResult, USimpleError};
 
+const MAX_CPU_INDEX: usize = 65_535;
+
 /// A set of CPU indices.
 ///
 /// The set keeps CPU indices unique and sorted, which makes it suitable for
@@ -125,10 +127,19 @@ impl FromStr for CpuSet {
 }
 
 fn parse_cpu_index(value: &str) -> UResult<usize> {
-    value
+    let cpu_index = value
         .trim()
         .parse::<usize>()
-        .map_err(|_| USimpleError::new(1, format!("Invalid CPU index value: {value}")))
+        .map_err(|_| USimpleError::new(1, format!("Invalid CPU index value: {value}")))?;
+
+    if cpu_index > MAX_CPU_INDEX {
+        return Err(USimpleError::new(
+            1,
+            format!("CPU index exceeds maximum supported value: {MAX_CPU_INDEX}"),
+        ));
+    }
+
+    Ok(cpu_index)
 }
 
 #[cfg(test)]
@@ -180,6 +191,21 @@ mod tests {
             let err = CpuSet::parse(input).unwrap_err();
             assert_eq!(err.to_string(), expected, "unexpected error for {input}");
         }
+    }
+
+    #[test]
+    fn test_parse_cpu_list_rejects_excessive_indices() {
+        let above_limit = (MAX_CPU_INDEX + 1).to_string();
+
+        assert!(CpuSet::parse(&above_limit)
+            .unwrap_err()
+            .to_string()
+            .contains("CPU index exceeds maximum supported value"));
+        assert!(CpuSet::parse(&format!("0-{above_limit}"))
+            .unwrap_err()
+            .to_string()
+            .contains("CPU index exceeds maximum supported value"));
+        assert!(CpuSet::parse(&MAX_CPU_INDEX.to_string()).is_ok());
     }
 
     #[test]
