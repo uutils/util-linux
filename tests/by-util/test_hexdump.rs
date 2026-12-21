@@ -383,3 +383,20 @@ fn test_hexdump_write_error() {
         .no_stdout()
         .stderr_is("hexdump: write error: No space left on device\n");
 }
+
+#[test]
+#[cfg(unix)]
+fn test_hexdump_broken_pipe() {
+    let ts = TestScenario::new(uutests::util_name!());
+    let mut child = ts
+        .cmd_shell(format!(
+            "trap '' PIPE; exec '{}' {} -C -v",
+            ts.bin_path.display(),
+            ts.util_name
+        ))
+        .set_stdin(std::fs::File::open("/dev/zero").unwrap())
+        .set_stdout(std::process::Stdio::piped())
+        .run_no_wait();
+    child.close_stdout();
+    child.wait().unwrap().success().no_stderr();
+}

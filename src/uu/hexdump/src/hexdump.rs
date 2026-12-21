@@ -237,12 +237,29 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
 fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
     let mut reader = ChainedFileReader::new(options.files.clone(), options.length);
+
+    match write_hexdump(&mut reader, &options) {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => {
+            return Err(USimpleError::new(
+                1,
+                format!("write error: {}", strip_errno(&e)),
+            ));
+        }
+        _ => {}
+    }
+
+    if reader.open_error_count == reader.file_paths.len() {
+        Err(USimpleError::new(1, "all input file arguments failed"))
+    } else {
+        Ok(())
+    }
+}
+
+fn write_hexdump(reader: &mut ChainedFileReader, options: &HexdumpOptions) -> io::Result<()> {
     let mut offset = reader.skip_bytes(options.skip);
     let mut last_line: Vec<u8> = Vec::new();
     let mut squeezing = false;
     let mut out = BufWriter::new(io::stdout().lock());
-    let write_error =
-        |e: io::Error| USimpleError::new(1, format!("write error: {}", strip_errno(&e)));
 
     loop {
         let mut line_data = [0u8; 16];
@@ -255,12 +272,12 @@ fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
         // Handle line squeezing (consolidate identical lines into one '*')
         if !options.no_squeezing && last_line == line_data {
             if !squeezing {
-                writeln!(out, "*").map_err(write_error)?;
+                writeln!(out, "*")?;
                 squeezing = true;
             }
         } else {
             for format in &options.formats {
-                print_hexdump_line(&mut out, *format, offset, line_data).map_err(write_error)?;
+                print_hexdump_line(&mut out, *format, offset, line_data)?;
             }
             last_line.clear();
             last_line.extend_from_slice(line_data);
@@ -272,16 +289,10 @@ fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
 
     if offset != 0 {
         // Formatting of end offset must match last format's
-        print_offset(&mut out, offset, *options.formats.last().unwrap()).map_err(write_error)?;
-        writeln!(out).map_err(write_error)?;
+        print_offset(&mut out, offset, *options.formats.last().unwrap())?;
+        writeln!(out)?;
     }
-    out.flush().map_err(write_error)?;
-
-    if reader.open_error_count == reader.file_paths.len() {
-        Err(USimpleError::new(1, "all input file arguments failed"))
-    } else {
-        Ok(())
-    }
+    out.flush()
 }
 
 fn print_hexdump_line<W: Write>(
