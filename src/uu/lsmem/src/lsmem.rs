@@ -618,13 +618,15 @@ fn print_table(lsmem: &Lsmem, opts: &Options) {
     let table_rows = create_table_rows(lsmem, opts);
     let mut col_widths = vec![0; opts.columns.len()];
 
-    // util-linux 2.42 lsmem sizes SIZE to its header width when headers are printed,
-    // and keeps a minimum width of 5 with --noheadings.
+    // With --noheadings, util-linux 2.42 lsmem sizes columns by data only,
+    // except SIZE which keeps a minimum width of 5.
     for (i, &column) in opts.columns.iter().enumerate() {
-        col_widths[i] = if opts.noheadings && column == Column::Size {
+        col_widths[i] = if !opts.noheadings {
+            column.get_name().len()
+        } else if column == Column::Size {
             5
         } else {
-            column.get_name().len()
+            0
         };
     }
 

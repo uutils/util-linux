@@ -879,6 +879,48 @@ fn test_table_last_column_not_padded() {
 }
 
 #[test]
+fn test_table_noheadings_column_widths() {
+    // Without headers, columns are only as wide as their data (except SIZE,
+    // which keeps a minimum width of 5). Empty columns have width 0.
+    let test_root = TestSysMemory::new();
+    for i in 32..=40 {
+        test_root.set_block_attr(i, "state", Some("offline\n"));
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-n", "-o", "BLOCK,REMOVABLE,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "   0-6 yes  online\n",
+            " 32-40     offline\n",
+            "41-149 yes  online\n",
+        ));
+
+    // SIZE keeps a minimum width of 5 with --noheadings even for 4-char values.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-n", "-a", "-o", "BLOCK,SIZE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("  0  128M\n");
+
+    let test_root = TestSysMemory::new();
+    for i in MEMORY_BLOCK_IDS {
+        std::fs::remove_dir_all(test_root.block_dir(i).join("node0")).unwrap();
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-n", "-o", "NODE,BLOCK", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is("    0-6\n 32-149\n");
+}
+
+#[test]
 fn test_table_noheadings() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(&test_root, "test_lsmem_table_noheadings.expected", &["-n"]);
