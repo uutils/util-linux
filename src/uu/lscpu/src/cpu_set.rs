@@ -4,11 +4,12 @@
 // file that was distributed with this source code.
 
 use std::collections::BTreeSet;
-use std::str::FromStr;
+use std::fmt::Write as _;
 
-use uucore::error::{UError, UResult, USimpleError};
+use uucore::error::{UResult, USimpleError};
 
-const MAX_CPU_INDEX: usize = 65_535;
+// Bound range expansion and mask generation for malformed sysroot input.
+const MAX_CPU_INDEX: usize = (1 << 20) - 1;
 
 /// A set of CPU indices.
 ///
@@ -27,7 +28,35 @@ impl CpuSet {
     /// separated by commas, for example `0-3,8,10-11`. An empty (or
     /// whitespace-only) input represents an empty set.
     pub fn parse(list: &str) -> UResult<Self> {
-        list.parse()
+        let mut cpus = BTreeSet::new();
+        let list = list.trim();
+
+        if list.is_empty() {
+            return Ok(Self { cpus });
+        }
+
+        for part in list.split(',') {
+            let part = part.trim();
+
+            if part.is_empty() {
+                return Err(USimpleError::new(1, "Invalid empty CPU list entry"));
+            }
+
+            if let Some((start, end)) = part.split_once('-') {
+                let start = parse_cpu_index(start)?;
+                let end = parse_cpu_index(end)?;
+
+                if start > end {
+                    return Err(USimpleError::new(1, format!("Invalid CPU range: {part}")));
+                }
+
+                cpus.extend(start..=end);
+            } else {
+                cpus.insert(parse_cpu_index(part)?);
+            }
+        }
+
+        Ok(Self { cpus })
     }
 
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
@@ -65,9 +94,9 @@ impl CpuSet {
     ///
     /// CPU `n` corresponds to bit `n` of the mask, without a leading `0x` or
     /// leading zeroes. An empty set is formatted as `0`.
-    pub fn to_hex(&self) -> String {
+    pub fn to_hex(&self) -> UResult<String> {
         let Some(&max_cpu) = self.cpus.last() else {
-            return "0".to_string();
+            return Ok("0".to_string());
         };
 
         let max_nibble = max_cpu / 4;
@@ -83,46 +112,11 @@ impl CpuSet {
                 }
             }
 
-            out.push(char::from_digit(value, 16).expect("value is a valid hex digit"));
+            write!(&mut out, "{value:x}")
+                .map_err(|_| USimpleError::new(1, "Failed to format CPU mask"))?;
         }
 
-        out
-    }
-}
-
-impl FromStr for CpuSet {
-    type Err = Box<dyn UError>;
-
-    fn from_str(list: &str) -> Result<Self, Self::Err> {
-        let mut cpus = BTreeSet::new();
-        let list = list.trim();
-
-        if list.is_empty() {
-            return Ok(Self { cpus });
-        }
-
-        for part in list.split(',') {
-            let part = part.trim();
-
-            if part.is_empty() {
-                return Err(USimpleError::new(1, "Invalid empty CPU list entry"));
-            }
-
-            if let Some((start, end)) = part.split_once('-') {
-                let start = parse_cpu_index(start)?;
-                let end = parse_cpu_index(end)?;
-
-                if start > end {
-                    return Err(USimpleError::new(1, format!("Invalid CPU range: {part}")));
-                }
-
-                cpus.extend(start..=end);
-            } else {
-                cpus.insert(parse_cpu_index(part)?);
-            }
-        }
-
-        Ok(Self { cpus })
+        Ok(out)
     }
 }
 
@@ -222,37 +216,32 @@ mod tests {
 
     #[test]
     fn test_to_hex() {
-        assert_eq!(CpuSet::parse("").unwrap().to_hex(), "0");
-        assert_eq!(CpuSet::parse("0").unwrap().to_hex(), "1");
-        assert_eq!(CpuSet::parse("0-1").unwrap().to_hex(), "3");
-        assert_eq!(CpuSet::parse("4").unwrap().to_hex(), "10");
-        assert_eq!(CpuSet::parse("0,6").unwrap().to_hex(), "41");
+        assert_eq!(CpuSet::parse("").unwrap().to_hex().unwrap(), "0");
+        assert_eq!(CpuSet::parse("0").unwrap().to_hex().unwrap(), "1");
+        assert_eq!(CpuSet::parse("0-1").unwrap().to_hex().unwrap(), "3");
+        assert_eq!(CpuSet::parse("4").unwrap().to_hex().unwrap(), "10");
+        assert_eq!(CpuSet::parse("0,6").unwrap().to_hex().unwrap(), "41");
         assert_eq!(
-            CpuSet::parse("0,4,8,12,16,20,24,28").unwrap().to_hex(),
+            CpuSet::parse("0,4,8,12,16,20,24,28")
+                .unwrap()
+                .to_hex()
+                .unwrap(),
             "11111111"
         );
-        assert_eq!(CpuSet::parse("0,63").unwrap().to_hex(), "8000000000000001");
         assert_eq!(
-            CpuSet::parse("128").unwrap().to_hex(),
+            CpuSet::parse("0,63").unwrap().to_hex().unwrap(),
+            "8000000000000001"
+        );
+        assert_eq!(
+            CpuSet::parse("128").unwrap().to_hex().unwrap(),
             format!("1{}", "0".repeat(32))
         );
-    }
-
-    #[test]
-    fn test_to_hex_round_trip_through_bits() {
-        let set = CpuSet::parse("1,2,5,9,10,31,32,130").unwrap();
-        let hex = set.to_hex();
-
-        let mut decoded = BTreeSet::new();
-        for (nibble, digit) in hex.chars().rev().enumerate() {
-            let value = digit.to_digit(16).unwrap();
-            for bit in 0..4 {
-                if value & (1 << bit) != 0 {
-                    decoded.insert(nibble * 4 + bit);
-                }
-            }
-        }
-
-        assert!(decoded.iter().copied().eq(set.iter()));
+        assert_eq!(
+            CpuSet::parse("1,2,5,9,10,31,32,130")
+                .unwrap()
+                .to_hex()
+                .unwrap(),
+            "400000000000000000000000180000626"
+        );
     }
 }

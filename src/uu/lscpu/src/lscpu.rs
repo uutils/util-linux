@@ -110,7 +110,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let online_cpus = cpu_set::CpuSet::parse(&sysfs::read_online_cpus(sysroot)?)?;
     if output_opts.hex {
-        cores_info.add_child(CpuInfo::new("On-line CPU(s) mask", &online_cpus.to_hex()));
+        cores_info.add_child(CpuInfo::new("On-line CPU(s) mask", &online_cpus.to_hex()?));
     } else {
         cores_info.add_child(CpuInfo::new("On-line CPU(s) list", &online_cpus.to_list()));
     }
