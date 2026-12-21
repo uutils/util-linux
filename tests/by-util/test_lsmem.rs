@@ -698,6 +698,40 @@ fn test_table_bytes() {
 }
 
 #[test]
+fn test_table_last_column_not_padded() {
+    let test_root = TestSysMemory::new();
+    for i in 32..=40 {
+        test_root.set_block_attr(i, "state", Some("offline\n"));
+    }
+    // A left-aligned last column is not padded on the right.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "STATE,RANGE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "  STATE RANGE\n",
+            " online 0x0000000000000000-0x0000000037ffffff\n",
+            "offline 0x0000000100000000-0x0000000147ffffff\n",
+            " online 0x0000000148000000-0x00000004afffffff\n",
+        ));
+    // An empty right-aligned last cell is not padded either; only the separator remains.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,STATE,REMOVABLE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK   STATE REMOVABLE\n",
+            "   0-6  online       yes\n",
+            " 32-40 offline \n",
+            "41-149  online       yes\n",
+        ));
+}
+
+#[test]
 fn test_table_noheadings() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(&test_root, "test_lsmem_table_noheadings.expected", &["-n"]);

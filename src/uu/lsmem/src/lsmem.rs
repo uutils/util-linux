@@ -589,6 +589,17 @@ fn create_table_rows(lsmem: &Lsmem, opts: &Options) -> Vec<TableRow> {
     table_rows
 }
 
+fn format_cell(value: &str, column: Column, width: usize, is_last: bool) -> String {
+    // util-linux lsmem omits trailing padding on the last column, including empty right-aligned cells.
+    if is_last && (!column.get_float_right() || value.is_empty()) {
+        value.to_owned()
+    } else if column.get_float_right() {
+        format!("{value:>width$}")
+    } else {
+        format!("{value:<width$}")
+    }
+}
+
 fn print_table(lsmem: &Lsmem, opts: &Options) {
     let table_rows = create_table_rows(lsmem, opts);
     let mut col_widths = vec![0; opts.columns.len()];
@@ -605,29 +616,28 @@ fn print_table(lsmem: &Lsmem, opts: &Options) {
         }
     }
 
+    let last_idx = opts.columns.len().saturating_sub(1);
     if !opts.noheadings {
-        let mut column_names = vec![];
-        for (i, &column) in opts.columns.iter().enumerate() {
-            let formatted = if column.get_float_right() {
-                format!("{:>width$}", column.get_name(), width = col_widths[i])
-            } else {
-                format!("{:<width$}", column.get_name(), width = col_widths[i])
-            };
-            column_names.push(formatted);
-        }
+        let column_names = opts
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, &column)| {
+                format_cell(column.get_name(), column, col_widths[i], i == last_idx)
+            })
+            .collect::<Vec<_>>();
         println!("{}", column_names.join(" "));
     }
 
     for row in table_rows {
-        let mut column_values = vec![];
-        for (i, &column) in opts.columns.iter().enumerate() {
-            let formatted = if column.get_float_right() {
-                format!("{:>width$}", row.get_value(column), width = col_widths[i])
-            } else {
-                format!("{:<width$}", row.get_value(column), width = col_widths[i])
-            };
-            column_values.push(formatted);
-        }
+        let column_values = opts
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, &column)| {
+                format_cell(row.get_value(column), column, col_widths[i], i == last_idx)
+            })
+            .collect::<Vec<_>>();
         println!("{}", column_values.join(" "));
     }
 }
