@@ -7,7 +7,10 @@ use clap::{crate_version, Command};
 use clap::{Arg, ArgAction};
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
-use uucore::{error::UResult, format_usage};
+use uucore::{
+    error::{set_exit_code, strip_errno, UResult, USimpleError},
+    format_usage,
+};
 
 const ABOUT: &str = "Reverse lines characterwise.";
 const USAGE: &str = "{} [options] [file ...]";
@@ -32,37 +35,41 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 uucore::show_error!("cannot open {path}: No such file or directory");
                 continue;
             };
-            if let Err(err) = rev_stream(file, sep) {
-                uucore::error::set_exit_code(1);
-                uucore::show_error!("cannot read {path}: {err}");
-            }
+            rev_stream(file, sep, path)?;
         }
     } else {
         let stdin = std::io::stdin().lock();
-        let _ = rev_stream(stdin, sep);
+        rev_stream(stdin, sep, "stdin")?;
     }
 
     Ok(())
 }
 
-fn rev_stream(stream: impl Read, sep: u8) -> std::io::Result<()> {
+fn rev_stream(stream: impl Read, sep: u8, name: &str) -> UResult<()> {
     let mut stdout = std::io::stdout().lock();
     let mut stream = BufReader::new(stream);
     let mut buf = Vec::with_capacity(4096);
+    let write_error =
+        |e: std::io::Error| USimpleError::new(1, format!("write error: {}", strip_errno(&e)));
     loop {
         buf.clear();
-        stream.read_until(sep, &mut buf)?;
+        if let Err(e) = stream.read_until(sep, &mut buf) {
+            set_exit_code(1);
+            uucore::show_error!("cannot read {name}: {}", strip_errno(&e));
+            break;
+        }
         if buf.last().copied() == Some(sep) {
             buf.pop();
             buf.reverse();
             buf.push(sep);
-            stdout.write_all(&buf)?;
+            stdout.write_all(&buf).map_err(write_error)?;
         } else {
             buf.reverse();
-            stdout.write_all(&buf)?;
+            stdout.write_all(&buf).map_err(write_error)?;
             break;
         }
     }
+    stdout.flush().map_err(write_error)?;
     Ok(())
 }
 
