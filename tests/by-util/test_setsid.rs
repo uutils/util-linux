@@ -5,6 +5,7 @@
 
 #[cfg(target_family = "unix")]
 mod unix {
+    use std::fs;
     use uutests::new_ucmd;
     use uutests::util::get_tests_binary;
     use uutests::util::UCommand;
@@ -83,24 +84,55 @@ mod unix {
     #[test]
     fn non_fork_returns_exec_error_exit_code() {
         // Any exec failure other than ENOENT must be reported as 126, like
-        // util-linux' errexec(). ENOTDIR is used here because it is easy to
-        // trigger portably.
+        // util-linux' errexec(). Use a regular file as a path component to
+        // trigger ENOTDIR without relying on system paths.
+        let temp_dir = tempfile::tempdir().unwrap();
+        let file = temp_dir.path().join("not-a-directory");
+        fs::write(&file, b"").unwrap();
+        let path = file.join("child");
+
         new_ucmd!()
-            .arg("/etc/passwd/not-a-directory")
+            .arg(path.as_os_str())
             .fails()
             .code_is(126)
-            .stderr_contains("failed to execute");
+            .stderr_is(format!(
+                "setsid: failed to execute {}: Not a directory\n",
+                path.display()
+            ));
+    }
+
+    #[test]
+    fn fork_wait_returns_exec_error_exit_code() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let file = temp_dir.path().join("not-a-directory");
+        fs::write(&file, b"").unwrap();
+        let path = file.join("child");
+
+        new_ucmd!()
+            .args(&["-f", "-w"])
+            .arg(path.as_os_str())
+            .fails()
+            .code_is(126)
+            .stderr_is(format!(
+                "setsid: failed to execute {}: Not a directory\n",
+                path.display()
+            ));
     }
 
     #[test]
     fn fork_wait_returns_signal_exit_code() {
         // A child killed by a signal must not make setsid panic. Use the
         // shell's exit status convention: 128 + signal number.
-        new_ucmd!()
+        let res = new_ucmd!()
             .args(&["-f", "-w", "/bin/sh", "-c", "kill -TERM $$"])
-            .fails()
-            .code_is(128 + libc::SIGTERM)
-            .stderr_contains("did not exit normally");
+            .fails();
+        res.code_is(128 + libc::SIGTERM);
+        let stderr = res.stderr_str();
+
+        assert!(
+            stderr.starts_with("setsid: child ") && stderr.ends_with(" did not exit normally\n"),
+            "unexpected stderr: {stderr:?}"
+        );
     }
 
     #[test]
@@ -108,8 +140,9 @@ mod unix {
         new_ucmd!()
             .arg("-f")
             .arg("/usr/bin/this-tool-does-not-exist-hopefully")
-            .succeeds();
-        // Fork mode reports the exec failure but must still exit successfully.
+            .succeeds()
+            .no_stdout()
+            .stderr_is("setsid: failed to execute /usr/bin/this-tool-does-not-exist-hopefully: No such file or directory\n");
     }
 
     #[test]

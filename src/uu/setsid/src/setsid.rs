@@ -99,12 +99,23 @@ mod unix {
 
         match child.wait() {
             Ok(status) => {
-                if let Some(code) = status.code() {
-                    uucore::error::set_exit_code(code);
-                } else if let Some(signal) = status.signal() {
-                    uucore::show_error!("child {} did not exit normally", child.id());
-                    uucore::error::set_exit_code(128 + signal);
-                }
+                let exit_code = match (status.code(), status.signal()) {
+                    (Some(code), _) => code,
+                    (None, Some(signal)) => {
+                        uucore::show_error!("child {} did not exit normally", child.id());
+                        128 + signal
+                    }
+                    (None, None) => {
+                        return Err(uucore::error::USimpleError::new(
+                            1,
+                            format!(
+                                "child {} exited with an unknown status: {status:?}",
+                                child.id()
+                            ),
+                        ));
+                    }
+                };
+                uucore::error::set_exit_code(exit_code);
                 Ok(())
             }
             Err(error) => {
