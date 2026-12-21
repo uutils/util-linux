@@ -365,3 +365,21 @@ fn test_hexdump_skip_beyond_file() {
         .succeeds()
         .stdout_is("00000064\n");
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_hexdump_write_error() {
+    let dev_full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+
+    new_ucmd!()
+        .arg("-C")
+        .pipe_in("abc")
+        .set_stdout(dev_full)
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("hexdump: write error: No space left on device\n");
+}

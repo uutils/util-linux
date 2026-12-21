@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 
 use clap::{crate_version, Arg, ArgAction, Command};
 use uucore::{
-    error::{set_exit_code, UResult, USimpleError},
+    error::{set_exit_code, strip_errno, UResult, USimpleError},
     format_usage,
     parser::parse_size,
 };
@@ -240,6 +240,9 @@ fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
     let mut offset = reader.skip_bytes(options.skip);
     let mut last_line: Vec<u8> = Vec::new();
     let mut squeezing = false;
+    let mut out = BufWriter::new(io::stdout().lock());
+    let write_error =
+        |e: io::Error| USimpleError::new(1, format!("write error: {}", strip_errno(&e)));
 
     loop {
         let mut line_data = [0u8; 16];
@@ -252,12 +255,12 @@ fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
         // Handle line squeezing (consolidate identical lines into one '*')
         if !options.no_squeezing && last_line == line_data {
             if !squeezing {
-                println!("*");
+                writeln!(out, "*").map_err(write_error)?;
                 squeezing = true;
             }
         } else {
             for format in &options.formats {
-                print_hexdump_line(*format, offset, line_data);
+                print_hexdump_line(&mut out, *format, offset, line_data).map_err(write_error)?;
             }
             last_line.clear();
             last_line.extend_from_slice(line_data);
@@ -269,9 +272,10 @@ fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
 
     if offset != 0 {
         // Formatting of end offset must match last format's
-        print_offset(offset, *options.formats.last().unwrap());
-        println!();
+        print_offset(&mut out, offset, *options.formats.last().unwrap()).map_err(write_error)?;
+        writeln!(out).map_err(write_error)?;
     }
+    out.flush().map_err(write_error)?;
 
     if reader.open_error_count == reader.file_paths.len() {
         Err(USimpleError::new(1, "all input file arguments failed"))
@@ -280,97 +284,125 @@ fn run_hexdump(options: HexdumpOptions) -> UResult<()> {
     }
 }
 
-fn print_hexdump_line(format: DisplayFormat, offset: u64, line_data: &[u8]) {
-    print_offset(offset, format);
+fn print_hexdump_line<W: Write>(
+    out: &mut W,
+    format: DisplayFormat,
+    offset: u64,
+    line_data: &[u8],
+) -> io::Result<()> {
+    print_offset(out, offset, format)?;
     match format {
-        DisplayFormat::Canonical => print_canonical(line_data),
-        DisplayFormat::OneByteOctal => print_bytes(line_data, |b| print!(" {:03o}", b)),
-        DisplayFormat::OneByteHex => print_bytes(line_data, |b| print!("  {:02x}", b)),
-        DisplayFormat::OneByteChar => print_bytes(line_data, print_char_byte),
-        DisplayFormat::TwoBytesDecimal => print_words(line_data, 8, |w| print!("   {:05}", w)),
-        DisplayFormat::TwoBytesOctal => print_words(line_data, 8, |w| print!("  {:06o}", w)),
-        DisplayFormat::TwoBytesHex => print_words(line_data, 8, |w| print!("    {:04x}", w)),
-        DisplayFormat::TwoBytesHexDefault => print_words(line_data, 5, |w| print!(" {:04x}", w)),
+        DisplayFormat::Canonical => print_canonical(out, line_data),
+        DisplayFormat::OneByteOctal => print_bytes(out, line_data, |o, b| write!(o, " {:03o}", b)),
+        DisplayFormat::OneByteHex => print_bytes(out, line_data, |o, b| write!(o, "  {:02x}", b)),
+        DisplayFormat::OneByteChar => print_bytes(out, line_data, print_char_byte),
+        DisplayFormat::TwoBytesDecimal => {
+            print_words(out, line_data, 8, |o, w| write!(o, "   {:05}", w))
+        }
+        DisplayFormat::TwoBytesOctal => {
+            print_words(out, line_data, 8, |o, w| write!(o, "  {:06o}", w))
+        }
+        DisplayFormat::TwoBytesHex => {
+            print_words(out, line_data, 8, |o, w| write!(o, "    {:04x}", w))
+        }
+        DisplayFormat::TwoBytesHexDefault => {
+            print_words(out, line_data, 5, |o, w| write!(o, " {:04x}", w))
+        }
     }
 }
 
-fn print_offset(offset: u64, format: DisplayFormat) {
+fn print_offset<W: Write>(out: &mut W, offset: u64, format: DisplayFormat) -> io::Result<()> {
     if format == DisplayFormat::Canonical {
-        print!("{:08x}", offset);
+        write!(out, "{:08x}", offset)
     } else {
-        print!("{:07x}", offset);
+        write!(out, "{:07x}", offset)
     }
 }
 
-fn print_canonical(line_data: &[u8]) {
-    print!("  ");
+fn print_canonical<W: Write>(out: &mut W, line_data: &[u8]) -> io::Result<()> {
+    write!(out, "  ")?;
 
     for i in 0..16 {
         // Extra space between halfs
         if i == 8 {
-            print!(" ");
+            write!(out, " ")?;
         }
 
         if i < line_data.len() {
-            print!("{:02x} ", line_data[i]);
+            write!(out, "{:02x} ", line_data[i])?;
         } else {
-            print!("   ");
+            write!(out, "   ")?;
         }
     }
 
-    print!(" |");
+    write!(out, " |")?;
 
     for &byte in line_data {
         if byte.is_ascii_graphic() || byte == b' ' {
-            print!("{}", byte as char);
+            write!(out, "{}", byte as char)?;
         } else {
-            print!(".");
+            write!(out, ".")?;
         }
     }
-    println!("|");
+    writeln!(out, "|")
 }
 
-fn print_bytes<F>(line_data: &[u8], byte_printer: F)
+fn print_bytes<W, F>(out: &mut W, line_data: &[u8], byte_printer: F) -> io::Result<()>
 where
-    F: Fn(u8),
+    W: Write,
+    F: Fn(&mut W, u8) -> io::Result<()>,
 {
     for &byte in line_data {
-        byte_printer(byte);
+        byte_printer(out, byte)?;
     }
     // Original hexdump pads all lines to same length
-    println!("{:width$}", "", width = (16 - line_data.len()) * 4);
+    writeln!(out, "{:width$}", "", width = (16 - line_data.len()) * 4)
 }
 
-fn print_char_byte(byte: u8) {
+fn print_char_byte<W: Write>(out: &mut W, byte: u8) -> io::Result<()> {
     match byte {
-        b'\0' => print!("  \\0"),
-        b'\x07' => print!("  \\a"),
-        b'\x08' => print!("  \\b"),
-        b'\t' => print!("  \\t"),
-        b'\n' => print!("  \\n"),
-        b'\x0B' => print!("  \\v"),
-        b'\x0C' => print!("  \\f"),
-        b'\r' => print!("  \\r"),
-        b if b.is_ascii_graphic() || b == b' ' => print!("   {}", b as char),
-        b => print!(" {:03o}", b),
+        b'\0' => write!(out, "  \\0"),
+        b'\x07' => write!(out, "  \\a"),
+        b'\x08' => write!(out, "  \\b"),
+        b'\t' => write!(out, "  \\t"),
+        b'\n' => write!(out, "  \\n"),
+        b'\x0B' => write!(out, "  \\v"),
+        b'\x0C' => write!(out, "  \\f"),
+        b'\r' => write!(out, "  \\r"),
+        b if b.is_ascii_graphic() || b == b' ' => write!(out, "   {}", b as char),
+        b => write!(out, " {:03o}", b),
     }
 }
 
-fn print_words<F>(line_data: &[u8], chars_per_word: usize, word_printer: F)
+fn print_words<W, F>(
+    out: &mut W,
+    line_data: &[u8],
+    chars_per_word: usize,
+    word_printer: F,
+) -> io::Result<()>
 where
-    F: Fn(u16),
+    W: Write,
+    F: Fn(&mut W, u16) -> io::Result<()>,
 {
     for i in 0..(line_data.len() / 2) {
-        word_printer(u16::from_le_bytes([line_data[i * 2], line_data[i * 2 + 1]]));
+        word_printer(
+            out,
+            u16::from_le_bytes([line_data[i * 2], line_data[i * 2 + 1]]),
+        )?;
     }
 
     if line_data.len() % 2 == 1 {
-        word_printer(*line_data.last().unwrap() as u16);
+        word_printer(out, *line_data.last().unwrap() as u16)?;
     }
 
     // Original hexdump pads all lines to same length
     let word_count = line_data.len().div_ceil(2);
-    println!("{:width$}", "", width = (8 - word_count) * chars_per_word);
+    writeln!(
+        out,
+        "{:width$}",
+        "",
+        width = (8 - word_count) * chars_per_word
+    )
 }
 
 pub fn uu_app() -> Command {
