@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, BufWriter, IsTerminal, Read, Seek, SeekFrom, Write};
 
 use clap::{crate_version, Arg, ArgAction, Command};
 use uucore::{
@@ -259,7 +259,9 @@ fn write_hexdump(reader: &mut ChainedFileReader, options: &HexdumpOptions) -> io
     let mut offset = reader.skip_bytes(options.skip);
     let mut last_line: Vec<u8> = Vec::new();
     let mut squeezing = false;
-    let mut out = BufWriter::new(io::stdout().lock());
+    let stdout = io::stdout();
+    let line_buffered = stdout.is_terminal();
+    let mut out = BufWriter::new(stdout.lock());
 
     loop {
         let mut line_data = [0u8; 16];
@@ -285,6 +287,9 @@ fn write_hexdump(reader: &mut ChainedFileReader, options: &HexdumpOptions) -> io
         }
 
         offset += line_data.len() as u64;
+        if line_buffered {
+            out.flush()?;
+        }
     }
 
     if offset != 0 {
