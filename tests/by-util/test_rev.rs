@@ -3,7 +3,7 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use uutests::{at_and_ucmd, new_ucmd};
+use uutests::{at_and_ucmd, new_ucmd, util::TestScenario};
 
 #[test]
 fn test_invalid_arg() {
@@ -92,7 +92,23 @@ fn test_stdin_read_error() {
         .fails()
         .code_is(1)
         .no_stdout()
-        .stderr_is("rev: cannot read stdin: Is a directory\n");
+        .stderr_is("rev: cannot read stdin: Is a directory (os error 21)\n");
+}
+
+#[test]
+#[cfg(unix)]
+fn test_directory_and_existing_file() {
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    at.mkdir("dir");
+    at.write("a.txt", "file A");
+
+    ucmd.arg("dir")
+        .arg("a.txt")
+        .fails()
+        .code_is(1)
+        .stderr_is("rev: cannot read dir: Is a directory (os error 21)\n")
+        .stdout_is("A elif");
 }
 
 #[test]
@@ -109,4 +125,21 @@ fn test_write_error() {
         .fails()
         .code_is(1)
         .stderr_is("rev: write error: No space left on device\n");
+}
+
+#[test]
+#[cfg(unix)]
+fn test_broken_pipe() {
+    let ts = TestScenario::new(uutests::util_name!());
+    ts.fixtures.write("big.txt", &"abc\n".repeat(100_000));
+    let mut child = ts
+        .cmd_shell(format!(
+            "trap '' PIPE; exec '{}' {} big.txt",
+            ts.bin_path.display(),
+            ts.util_name
+        ))
+        .set_stdout(std::process::Stdio::piped())
+        .run_no_wait();
+    child.close_stdout();
+    child.wait().unwrap().success().no_stderr();
 }
