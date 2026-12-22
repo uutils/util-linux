@@ -4,7 +4,7 @@
 // file that was distributed with this source code.
 
 use clap::{crate_version, Command};
-use clap::{Arg, ArgAction};
+use clap::{parser::ValuesRef, Arg, ArgAction};
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use uucore::{
@@ -28,6 +28,16 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let sep = if zero { b'\0' } else { b'\n' };
 
+    match rev_inputs(files, sep) {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(USimpleError::new(
+            1,
+            format!("write error: {}", strip_errno(&e)),
+        )),
+        _ => Ok(()),
+    }
+}
+
+fn rev_inputs(files: Option<ValuesRef<'_, String>>, sep: u8) -> std::io::Result<()> {
     if let Some(files) = files {
         for path in files {
             let Ok(file) = std::fs::File::open(path) else {
@@ -45,32 +55,29 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     Ok(())
 }
 
-fn rev_stream(stream: impl Read, sep: u8, name: &str) -> UResult<()> {
+fn rev_stream(stream: impl Read, sep: u8, name: &str) -> std::io::Result<()> {
     let mut stdout = std::io::stdout().lock();
     let mut stream = BufReader::new(stream);
     let mut buf = Vec::with_capacity(4096);
-    let write_error =
-        |e: std::io::Error| USimpleError::new(1, format!("write error: {}", strip_errno(&e)));
     loop {
         buf.clear();
         if let Err(e) = stream.read_until(sep, &mut buf) {
             set_exit_code(1);
-            uucore::show_error!("cannot read {name}: {}", strip_errno(&e));
+            uucore::show_error!("cannot read {name}: {e}");
             break;
         }
         if buf.last().copied() == Some(sep) {
             buf.pop();
             buf.reverse();
             buf.push(sep);
-            stdout.write_all(&buf).map_err(write_error)?;
+            stdout.write_all(&buf)?;
         } else {
             buf.reverse();
-            stdout.write_all(&buf).map_err(write_error)?;
+            stdout.write_all(&buf)?;
             break;
         }
     }
-    stdout.flush().map_err(write_error)?;
-    Ok(())
+    stdout.flush()
 }
 
 pub fn uu_app() -> Command {
