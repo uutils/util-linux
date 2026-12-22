@@ -304,7 +304,7 @@ fn test_us_week_numbers_across_reform() {
 #[test]
 fn test_first_year() {
     let expected = [
-        "     January 1      \n",
+        "    January 0001    \n",
         "Su Mo Tu We Th Fr Sa\n",
         "                   1\n",
         " 2  3  4  5  6  7  8\n",
@@ -335,4 +335,75 @@ fn test_monday_first_julian_leap_year() {
         .args(&["-m", "2", "1700"])
         .succeeds()
         .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_year_view_reform_1752() {
+    let expected = [
+        "                               1752                               \n",
+        "\n",
+        "      January                February                March        \n",
+        "Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa\n",
+        "          1  2  3  4                      1    1  2  3  4  5  6  7\n",
+        " 5  6  7  8  9 10 11    2  3  4  5  6  7  8    8  9 10 11 12 13 14\n",
+        "12 13 14 15 16 17 18    9 10 11 12 13 14 15   15 16 17 18 19 20 21\n",
+        "19 20 21 22 23 24 25   16 17 18 19 20 21 22   22 23 24 25 26 27 28\n",
+        "26 27 28 29 30 31      23 24 25 26 27 28 29   29 30 31            \n",
+        "                                                                  \n",
+        "       April                   May                    June        \n",
+        "Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa\n",
+        "          1  2  3  4                   1  2       1  2  3  4  5  6\n",
+        " 5  6  7  8  9 10 11    3  4  5  6  7  8  9    7  8  9 10 11 12 13\n",
+        "12 13 14 15 16 17 18   10 11 12 13 14 15 16   14 15 16 17 18 19 20\n",
+        "19 20 21 22 23 24 25   17 18 19 20 21 22 23   21 22 23 24 25 26 27\n",
+        "26 27 28 29 30         24 25 26 27 28 29 30   28 29 30            \n",
+        "                       31                                         \n",
+        "        July                  August               September      \n",
+        "Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa\n",
+        "          1  2  3  4                      1          1  2 14 15 16\n",
+        " 5  6  7  8  9 10 11    2  3  4  5  6  7  8   17 18 19 20 21 22 23\n",
+        "12 13 14 15 16 17 18    9 10 11 12 13 14 15   24 25 26 27 28 29 30\n",
+        "19 20 21 22 23 24 25   16 17 18 19 20 21 22                       \n",
+        "26 27 28 29 30 31      23 24 25 26 27 28 29                       \n",
+        "                       30 31                                      \n",
+        "      October                November               December      \n",
+        "Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa\n",
+        " 1  2  3  4  5  6  7             1  2  3  4                   1  2\n",
+        " 8  9 10 11 12 13 14    5  6  7  8  9 10 11    3  4  5  6  7  8  9\n",
+        "15 16 17 18 19 20 21   12 13 14 15 16 17 18   10 11 12 13 14 15 16\n",
+        "22 23 24 25 26 27 28   19 20 21 22 23 24 25   17 18 19 20 21 22 23\n",
+        "29 30 31               26 27 28 29 30         24 25 26 27 28 29 30\n",
+        "                                              31                  \n",
+    ];
+    new_ucmd!()
+        .arg("1752")
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_julian_leap_day_before_reform() {
+    let expected = [
+        "   February 1700    \n",
+        "Su Mo Tu We Th Fr Sa\n",
+        "             1  2  3\n",
+        " 4  5  6  7  8  9 10\n",
+        "11 12 13 14 15 16 17\n",
+        "18 19 20 21 22 23 24\n",
+        "25 26 27 28 \x1b[7m29\x1b[0m\n",
+        "                    \n",
+    ];
+    new_ucmd!()
+        .args(&["--color=always", "29", "2", "1700"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
+fn test_invalid_leap_day_after_reform() {
+    new_ucmd!()
+        .args(&["29", "2", "1900"])
+        .fails()
+        .code_is(1)
+        .stderr_contains("invalid date");
 }
