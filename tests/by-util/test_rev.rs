@@ -16,6 +16,65 @@ fn test_piped_in_data() {
 }
 
 #[test]
+fn test_utf8_characters() {
+    // Combining marks reverse separately because reversal is by code point.
+    new_ucmd!()
+        .env("LC_ALL", "C.UTF-8")
+        .pipe_in("aé中🙂b\ne\u{301}x")
+        .succeeds()
+        .stdout_is_bytes("b🙂中éa\nx\u{301}e".as_bytes());
+}
+
+#[test]
+fn test_utf8_zero_records() {
+    new_ucmd!()
+        .env("LC_ALL", "C.UTF-8")
+        .arg("-0")
+        .pipe_in("é中\0a🙂")
+        .succeeds()
+        .stdout_is_bytes("中é\0🙂a".as_bytes());
+}
+
+#[test]
+fn test_c_locale_keeps_byte_reversal() {
+    new_ucmd!()
+        .env("LC_ALL", "C")
+        .pipe_in("é\n")
+        .succeeds()
+        .stdout_is_bytes([0xa9, 0xc3, b'\n']);
+}
+
+#[test]
+fn test_invalid_utf8_keeps_byte_reversal() {
+    new_ucmd!()
+        .env("LC_ALL", "C.UTF-8")
+        .pipe_in([0xc3, b'A', b'\n'])
+        .succeeds()
+        .stdout_is_bytes([b'A', 0xc3, b'\n']);
+}
+
+#[test]
+fn test_lc_ctype_selects_mode() {
+    new_ucmd!()
+        .env("LC_ALL", "")
+        .env("LANG", "")
+        .env("LC_COLLATE", "C.UTF-8")
+        .env("LC_CTYPE", "C")
+        .pipe_in("é\n")
+        .succeeds()
+        .stdout_is_bytes([0xa9, 0xc3, b'\n']);
+
+    new_ucmd!()
+        .env("LC_ALL", "")
+        .env("LANG", "")
+        .env("LC_COLLATE", "C")
+        .env("LC_CTYPE", "C.UTF-8")
+        .pipe_in("é中\n")
+        .succeeds()
+        .stdout_is_bytes("中é\n".as_bytes());
+}
+
+#[test]
 fn test_existing_file() {
     let (at, mut ucmd) = at_and_ucmd!();
 

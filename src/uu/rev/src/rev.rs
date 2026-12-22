@@ -10,6 +10,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use uucore::{
     error::{set_exit_code, strip_errno, UResult, USimpleError},
     format_usage,
+    i18n::{get_ctype_encoding, UEncoding},
 };
 
 const ABOUT: &str = "Reverse lines characterwise.";
@@ -18,6 +19,20 @@ const USAGE: &str = "{} [options] [file ...]";
 mod options {
     pub const FILE: &str = "file";
     pub const ZERO: &str = "zero";
+}
+
+fn reverse_record(buf: &mut [u8], utf8_locale: bool) {
+    let valid_utf8 = utf8_locale && std::str::from_utf8(buf).is_ok();
+    buf.reverse();
+    if valid_utf8 {
+        let mut start = 0;
+        for end in 0..buf.len() {
+            if buf[end] & 0xc0 != 0x80 {
+                buf[start..=end].reverse();
+                start = end + 1;
+            }
+        }
+    }
 }
 
 #[uucore::main]
@@ -59,6 +74,7 @@ fn rev_stream(stream: impl Read, sep: u8, name: &str) -> std::io::Result<()> {
     let mut stdout = std::io::stdout().lock();
     let mut stream = BufReader::new(stream);
     let mut buf = Vec::with_capacity(4096);
+    let utf8_locale = get_ctype_encoding() == UEncoding::Utf8;
     loop {
         buf.clear();
         if let Err(e) = stream.read_until(sep, &mut buf) {
@@ -68,11 +84,11 @@ fn rev_stream(stream: impl Read, sep: u8, name: &str) -> std::io::Result<()> {
         }
         if buf.last().copied() == Some(sep) {
             buf.pop();
-            buf.reverse();
+            reverse_record(&mut buf, utf8_locale);
             buf.push(sep);
             stdout.write_all(&buf)?;
         } else {
-            buf.reverse();
+            reverse_record(&mut buf, utf8_locale);
             stdout.write_all(&buf)?;
             break;
         }
