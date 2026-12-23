@@ -67,10 +67,8 @@ pub enum CacheType {
 }
 
 impl CpuTopology {
-    pub fn new(root: &Path) -> UResult<Self> {
+    pub fn new(root: &Path, online_cpus: &CpuSet) -> UResult<Self> {
         let mut out: Vec<Cpu> = vec![];
-
-        let online_cpus = CpuSet::parse(&read_online_cpus(root)?)?;
 
         for cpu_index in online_cpus.iter() {
             let cpu_dir = system_path(root, &format!("/sys/devices/system/cpu/cpu{cpu_index}/"));

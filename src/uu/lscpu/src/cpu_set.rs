@@ -3,22 +3,24 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use std::collections::BTreeSet;
-use std::fmt::Write as _;
-
 use uucore::error::{UResult, USimpleError};
 
 // Bound range expansion and mask generation for malformed sysroot input.
 const MAX_CPU_INDEX: usize = (1 << 20) - 1;
+const BITS_PER_WORD: usize = u64::BITS as usize;
+const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
 /// A set of CPU indices.
 ///
 /// The set keeps CPU indices unique and sorted, which makes it suitable for
 /// representing kernel CPU lists regardless of the order or duplicates in the
-/// input.
+/// input. It is stored as a bitset, so both sparse and dense ranges use
+/// bounded memory and ranges can be inserted without expanding them first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CpuSet {
-    cpus: BTreeSet<usize>,
+    // One bit per CPU index. Trailing zero words are never stored, so equal
+    // sets have identical representations.
+    bits: Vec<u64>,
 }
 
 impl CpuSet {
@@ -28,11 +30,11 @@ impl CpuSet {
     /// separated by commas, for example `0-3,8,10-11`. An empty (or
     /// whitespace-only) input represents an empty set.
     pub fn parse(list: &str) -> UResult<Self> {
-        let mut cpus = BTreeSet::new();
+        let mut cpus = Self { bits: Vec::new() };
         let list = list.trim();
 
         if list.is_empty() {
-            return Ok(Self { cpus });
+            return Ok(cpus);
         }
 
         for part in list.split(',') {
@@ -50,24 +52,92 @@ impl CpuSet {
                     return Err(USimpleError::new(1, format!("Invalid CPU range: {part}")));
                 }
 
-                cpus.extend(start..=end);
+                cpus.insert_range(start, end);
             } else {
                 cpus.insert(parse_cpu_index(part)?);
             }
         }
 
-        Ok(Self { cpus })
+        Ok(cpus)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.cpus.iter().copied()
+        self.bits
+            .iter()
+            .enumerate()
+            .flat_map(|(word_index, &word)| {
+                let mut word = word;
+                std::iter::from_fn(move || {
+                    if word == 0 {
+                        return None;
+                    }
+                    let bit = word.trailing_zeros() as usize;
+                    word &= word - 1;
+                    Some(word_index * BITS_PER_WORD + bit)
+                })
+            })
+    }
+
+    fn contains(&self, cpu: usize) -> bool {
+        let word_index = cpu / BITS_PER_WORD;
+        let bit = cpu % BITS_PER_WORD;
+        self.bits
+            .get(word_index)
+            .is_some_and(|word| word & (1u64 << bit) != 0)
+    }
+
+    fn max(&self) -> Option<usize> {
+        let word_index = self.bits.len().checked_sub(1)?;
+        let word = self.bits[word_index];
+        let highest_bit = (u64::BITS - 1 - word.leading_zeros()) as usize;
+        Some(word_index * BITS_PER_WORD + highest_bit)
+    }
+
+    fn insert(&mut self, cpu: usize) {
+        let word_index = cpu / BITS_PER_WORD;
+        if self.bits.len() <= word_index {
+            self.bits.resize(word_index + 1, 0);
+        }
+        self.bits[word_index] |= 1u64 << (cpu % BITS_PER_WORD);
+    }
+
+    fn insert_range(&mut self, start: usize, end: usize) {
+        let first_word = start / BITS_PER_WORD;
+        let last_word = end / BITS_PER_WORD;
+        if self.bits.len() <= last_word {
+            self.bits.resize(last_word + 1, 0);
+        }
+
+        let first_bit = start % BITS_PER_WORD;
+        let last_bit = end % BITS_PER_WORD;
+
+        if first_word == last_word {
+            let width = end - start + 1;
+            let mask = if width == BITS_PER_WORD {
+                u64::MAX
+            } else {
+                ((1u64 << width) - 1) << first_bit
+            };
+            self.bits[first_word] |= mask;
+        } else {
+            self.bits[first_word] |= u64::MAX << first_bit;
+            if first_word + 1 < last_word {
+                self.bits[first_word + 1..last_word].fill(u64::MAX);
+            }
+            let last_mask = if last_bit == BITS_PER_WORD - 1 {
+                u64::MAX
+            } else {
+                (1u64 << (last_bit + 1)) - 1
+            };
+            self.bits[last_word] |= last_mask;
+        }
     }
 
     /// Format the set as a comma-separated CPU list, collapsing consecutive
     /// indices into inclusive ranges (for example `0-3,8,10-11`).
     pub fn to_list(&self) -> String {
-        let mut parts = Vec::new();
-        let mut iter = self.cpus.iter().copied().peekable();
+        let mut out = String::new();
+        let mut iter = self.iter().peekable();
 
         while let Some(start) = iter.next() {
             let mut end = start;
@@ -80,43 +150,45 @@ impl CpuSet {
                 iter.next();
             }
 
-            if start == end {
-                parts.push(start.to_string());
-            } else {
-                parts.push(format!("{start}-{end}"));
+            if !out.is_empty() {
+                out.push(',');
+            }
+            out.push_str(&start.to_string());
+            if start != end {
+                out.push('-');
+                out.push_str(&end.to_string());
             }
         }
 
-        parts.join(",")
+        out
     }
 
     /// Format the set as a lowercase hexadecimal CPU mask.
     ///
     /// CPU `n` corresponds to bit `n` of the mask, without a leading `0x` or
     /// leading zeroes. An empty set is formatted as `0`.
-    pub fn to_hex(&self) -> UResult<String> {
-        let Some(&max_cpu) = self.cpus.last() else {
-            return Ok("0".to_string());
+    pub fn to_hex(&self) -> String {
+        let Some(max_cpu) = self.max() else {
+            return "0".to_string();
         };
 
         let max_nibble = max_cpu / 4;
         let mut out = String::with_capacity(max_nibble + 1);
 
         for nibble in (0..=max_nibble).rev() {
-            let mut value = 0u32;
+            let base = nibble * 4;
+            let mut value = 0usize;
 
             for bit in 0..4 {
-                let cpu = nibble * 4 + bit;
-                if self.cpus.contains(&cpu) {
+                if self.contains(base + bit) {
                     value |= 1 << bit;
                 }
             }
 
-            write!(&mut out, "{value:x}")
-                .map_err(|_| USimpleError::new(1, "Failed to format CPU mask"))?;
+            out.push(HEX_DIGITS[value] as char);
         }
 
-        Ok(out)
+        out
     }
 }
 
@@ -215,32 +287,45 @@ mod tests {
     }
 
     #[test]
-    fn test_to_hex() {
-        assert_eq!(CpuSet::parse("").unwrap().to_hex().unwrap(), "0");
-        assert_eq!(CpuSet::parse("0").unwrap().to_hex().unwrap(), "1");
-        assert_eq!(CpuSet::parse("0-1").unwrap().to_hex().unwrap(), "3");
-        assert_eq!(CpuSet::parse("4").unwrap().to_hex().unwrap(), "10");
-        assert_eq!(CpuSet::parse("0,6").unwrap().to_hex().unwrap(), "41");
+    fn test_parse_ranges_across_words() {
         assert_eq!(
-            CpuSet::parse("0,4,8,12,16,20,24,28")
-                .unwrap()
-                .to_hex()
-                .unwrap(),
+            CpuSet::parse("63-65").unwrap().iter().collect::<Vec<_>>(),
+            vec![63, 64, 65]
+        );
+        assert_eq!(CpuSet::parse("1-130").unwrap().to_list(), "1-130");
+        assert_eq!(
+            CpuSet::parse("63-65").unwrap().to_hex(),
+            "38000000000000000"
+        );
+    }
+
+    #[test]
+    fn test_parse_max_range() {
+        let set = CpuSet::parse(&format!("0-{MAX_CPU_INDEX}")).unwrap();
+
+        assert_eq!(set.to_list(), format!("0-{MAX_CPU_INDEX}"));
+        assert_eq!(set.iter().count(), MAX_CPU_INDEX + 1);
+        assert_eq!(set.to_hex(), "f".repeat(MAX_CPU_INDEX / 4 + 1));
+    }
+
+    #[test]
+    fn test_to_hex() {
+        assert_eq!(CpuSet::parse("").unwrap().to_hex(), "0");
+        assert_eq!(CpuSet::parse("0").unwrap().to_hex(), "1");
+        assert_eq!(CpuSet::parse("0-1").unwrap().to_hex(), "3");
+        assert_eq!(CpuSet::parse("4").unwrap().to_hex(), "10");
+        assert_eq!(CpuSet::parse("0,6").unwrap().to_hex(), "41");
+        assert_eq!(
+            CpuSet::parse("0,4,8,12,16,20,24,28").unwrap().to_hex(),
             "11111111"
         );
+        assert_eq!(CpuSet::parse("0,63").unwrap().to_hex(), "8000000000000001");
         assert_eq!(
-            CpuSet::parse("0,63").unwrap().to_hex().unwrap(),
-            "8000000000000001"
-        );
-        assert_eq!(
-            CpuSet::parse("128").unwrap().to_hex().unwrap(),
+            CpuSet::parse("128").unwrap().to_hex(),
             format!("1{}", "0".repeat(32))
         );
         assert_eq!(
-            CpuSet::parse("1,2,5,9,10,31,32,130")
-                .unwrap()
-                .to_hex()
-                .unwrap(),
+            CpuSet::parse("1,2,5,9,10,31,32,130").unwrap().to_hex(),
             "400000000000000000000000180000626"
         );
     }

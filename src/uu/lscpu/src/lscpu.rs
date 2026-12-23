@@ -105,12 +105,12 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     cpu_infos.push(arch_info);
 
-    let cpu_topology = sysfs::CpuTopology::new(sysroot)?;
+    let online_cpus = cpu_set::CpuSet::parse(&sysfs::read_online_cpus(sysroot)?)?;
+    let cpu_topology = sysfs::CpuTopology::new(sysroot, &online_cpus)?;
     let mut cores_info = CpuInfo::new("CPU(s)", &format!("{}", cpu_topology.cpus.len()));
 
-    let online_cpus = cpu_set::CpuSet::parse(&sysfs::read_online_cpus(sysroot)?)?;
     if output_opts.hex {
-        cores_info.add_child(CpuInfo::new("On-line CPU(s) mask", &online_cpus.to_hex()?));
+        cores_info.add_child(CpuInfo::new("On-line CPU(s) mask", &online_cpus.to_hex()));
     } else {
         cores_info.add_child(CpuInfo::new("On-line CPU(s) list", &online_cpus.to_list()));
     }
