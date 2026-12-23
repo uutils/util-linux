@@ -4,7 +4,7 @@
 // file that was distributed with this source code.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -116,6 +116,18 @@ impl CpuTopology {
             .collect();
         let unknown_cores = self.cpus.iter().filter(|cpu| cpu.core_id.is_none()).count();
         known_cores.len() + unknown_cores
+    }
+
+    pub fn threads_per_core(&self) -> usize {
+        // Cores can differ in their number of online threads, for example on
+        // hybrid CPUs, so this is the highest count rather than an average.
+        let mut threads: HashMap<(i64, usize), usize> = HashMap::new();
+        for cpu in &self.cpus {
+            if let Some(core_id) = cpu.core_id {
+                *threads.entry((cpu.pkg_id, core_id)).or_default() += 1;
+            }
+        }
+        threads.into_values().max().unwrap_or(1)
     }
 }
 

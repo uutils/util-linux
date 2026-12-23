@@ -419,6 +419,28 @@ fn test_sysroot_single_cpu_missing_core_id() {
 
 #[test]
 #[cfg(target_os = "linux")]
+fn test_sysroot_uneven_threads_per_core() {
+    let test_root = TestSysCpu::new();
+
+    // As on a hybrid CPU: cpu0 and cpu1 share a core, cpu2 has its own.
+    test_root.write_relative("sys/devices/system/cpu/online", "0-2\n");
+    for (cpu, core_id) in [(0, "0\n"), (1, "0\n"), (2, "1\n")] {
+        let topology = format!("sys/devices/system/cpu/cpu{cpu}/topology");
+        test_root.write_relative(&format!("{topology}/physical_package_id"), "0\n");
+        test_root.write_relative(&format!("{topology}/core_id"), core_id);
+    }
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "CPU(s)", "3");
+    assert_field(stdout, "Thread(s) per core", "2");
+    assert_field(stdout, "Core(s) per socket", "2");
+    assert_field(stdout, "Socket(s)", "1");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
 fn test_sysroot_invalid_cpu_list() {
     let test_root = TestSysCpu::new();
     test_root.write_relative("sys/devices/system/cpu/online", "0-abc\n");
