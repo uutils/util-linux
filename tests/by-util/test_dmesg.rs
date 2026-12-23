@@ -89,6 +89,21 @@ fn test_kmsg_time_format(format: &str) {
 }
 
 #[test]
+fn test_kmsg_many_skipped_records() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let skipped = "\0".repeat(200_000);
+    at.write(
+        "kmsg",
+        &format!("6,1,1000000,-;first\n\0{skipped}6,2,2000000,-;last\n\0"),
+    );
+    ucmd.arg("--kmsg-file")
+        .arg("kmsg")
+        .succeeds()
+        .no_stderr()
+        .stdout_is("[    1.000000] first\n[    2.000000] last\n");
+}
+
+#[test]
 fn test_invalid_time_format() {
     new_ucmd!()
         .arg("--time-format=definitely-invalid")

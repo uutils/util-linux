@@ -398,13 +398,16 @@ impl Iterator for RecordIterator {
     type Item = UResult<Record>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        match self.read_record_line() {
-            Err(e) => Some(Err(e)),
-            Ok(None) => None,
-            Ok(Some(line)) => match self.parse_record(&line) {
-                None => self.next(),
-                Some(record) => Some(Ok(record)),
-            },
+        loop {
+            match self.read_record_line() {
+                Err(e) => return Some(Err(e)),
+                Ok(None) => return None,
+                Ok(Some(line)) => {
+                    if let Some(record) = self.parse_record(&line) {
+                        return Some(Ok(record));
+                    }
+                }
+            }
         }
     }
 }
