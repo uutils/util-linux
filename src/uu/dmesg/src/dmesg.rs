@@ -443,7 +443,7 @@ impl RecordIterator {
 fn record_regex() -> &'static Regex {
     RECORD_REGEX.get_or_init(|| {
         let valid_number_pattern = "0|[1-9][0-9]*";
-        let additional_fields_pattern = ",^[,;]*";
+        let additional_fields_pattern = ",[^,;]*";
         let record_pattern = format!(
             "(?m)^({valid_number_pattern}),({valid_number_pattern}),({valid_number_pattern}),.(?:{additional_fields_pattern})*;(.*)$"
         );
