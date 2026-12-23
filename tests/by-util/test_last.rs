@@ -405,3 +405,50 @@ fn test_run_level_0_is_not_a_crash() {
              \nwtmp begins Sat Mar  8 08:00:00 2025\n",
         );
 }
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn test_login_ends_the_previous_session_on_the_tty() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let records = [
+        utmp_record(7, "pts/0", "alice", 1_741_420_800),
+        utmp_record(7, "pts/1", "carol", 1_741_421_400),
+        utmp_record(7, "pts/0", "bob", 1_741_424_400),
+        utmp_record(8, "pts/0", "", 1_741_428_000),
+    ];
+    at.write_bytes("wtmp", &records.concat());
+
+    ucmd.env("TZ", "UTC")
+        .args(&["--nohostname", "--file", "wtmp"])
+        .succeeds()
+        .stdout_is(
+            "bob      pts/0        Sat Mar  8 09:00 - 10:00 (01:00)\n\
+             carol    pts/1        Sat Mar  8 08:10   still logged in\n\
+             alice    pts/0        Sat Mar  8 08:00 - 09:00 (01:00)\n\
+             \nwtmp begins Sat Mar  8 08:00:00 2025\n",
+        );
+}
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn test_sessions_without_tty_end_with_their_process() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let record = |ut_type, user, pid, time| {
+        let mut record = utmp_record(ut_type, "", user, time);
+        record[4] = pid;
+        record
+    };
+    let records = [
+        record(7, "alice", 1, 1_741_420_800),
+        record(7, "bob", 2, 1_741_424_400),
+        record(8, "", 1, 1_741_428_000),
+        record(8, "", 2, 1_741_431_600),
+    ];
+    at.write_bytes("wtmp", &records.concat());
+
+    ucmd.env("TZ", "UTC")
+        .args(&["--nohostname", "--file", "wtmp"])
+        .succeeds()
+        .stdout_contains("Sat Mar  8 09:00 - 11:00 (02:00)")
+        .stdout_contains("Sat Mar  8 08:00 - 10:00 (02:00)");
+}
