@@ -3,7 +3,7 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use uutests::new_ucmd;
+use uutests::{at_and_ucmd, new_ucmd};
 
 #[test]
 fn test_invalid_arg() {
@@ -30,6 +30,20 @@ fn test_kmsg_json() {
         .succeeds()
         .no_stderr()
         .stdout_is_templated_fixture("test_kmsg_json.expected", &[("\r\n", "\n")]);
+}
+
+#[test]
+fn test_kmsg_additional_fields() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.write(
+        "kmsg",
+        "6,1,1000000,-,caller=T1;thread\n\0\
+         6,2,2000000,-,foo=bar;unknown field\n\0\
+         6,3,3000000,-,foo=bar,baz=1;two fields\n\0",
+    );
+    ucmd.arg("--kmsg-file").arg("kmsg").succeeds().stdout_only(
+        "[    1.000000] thread\n[    2.000000] unknown field\n[    3.000000] two fields\n",
+    );
 }
 
 #[test]
