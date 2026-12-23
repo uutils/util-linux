@@ -279,11 +279,17 @@ impl Last {
                 if self.print_runlevel(&ut) {
                     counter += 1;
                 }
+                // Run levels 0 and 6 shut the system down
+                if matches!((ut.pid() % 256) as u8, b'0' | b'6') {
+                    self.last_shutdown_ut = Some(ut);
+                    self.last_reboot_ut = None;
+                }
             } else if ut.user() == SHUTDOWN_STR {
                 if self.print_shutdown(&ut) {
                     counter += 1;
                 }
                 self.last_shutdown_ut = Some(ut);
+                self.last_reboot_ut = None;
             } else if ut.user() == REBOOT_STR {
                 if self.print_reboot(&ut) {
                     counter += 1;
@@ -397,14 +403,24 @@ impl Last {
             );
         }
 
-        let reboot_datetime: Option<OffsetDateTime>;
-        let shutdown_datetime: Option<OffsetDateTime>;
+        // If a reboot has occurred since this record, but no shutdown is recorded before it,
+        // then a crash must have occurred.
         if let Some(reboot) = &self.last_reboot_ut {
-            reboot_datetime = Some(reboot.login_time());
-        } else {
-            reboot_datetime = None;
+            let reboot_datetime = reboot.login_time();
+            // A boot counts as crashed only if a later boot was shut down
+            if ut.is_user_process()
+                || (ut.user() == REBOOT_STR
+                    && self
+                        .last_shutdown_ut
+                        .as_ref()
+                        .is_some_and(|shutdown| reboot_datetime < shutdown.login_time()))
+            {
+                let time_delta = calculate_time_delta(&curr_datetime, &reboot_datetime);
+                return ("- crash".to_string(), duration_string(time_delta));
+            }
         }
 
+        let shutdown_datetime: Option<OffsetDateTime>;
         if let Some(shutdown) = &self.last_shutdown_ut {
             shutdown_datetime = Some(shutdown.login_time());
         } else {
@@ -413,13 +429,7 @@ impl Last {
 
         if shutdown_datetime.is_none() {
             if ut.is_user_process() {
-                // If a reboot has occurred since the user logged in, but not shutdown is recorded
-                // then a crash must have occurred.
-                if reboot_datetime.is_some() && reboot_datetime.unwrap() > ut.login_time() {
-                    ("- crash".to_string(), "".to_string())
-                } else {
-                    ("  still logged in".to_string(), "".to_string())
-                }
+                ("  still logged in".to_string(), "".to_string())
             } else {
                 ("  still running".to_string(), "".to_string())
             }
