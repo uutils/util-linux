@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
-use parse_datetime::parse_datetime;
+use parse_datetime::{parse_datetime, parse_datetime_at_date};
 
 fn get_long_usage() -> String {
     format!("If FILE is not specified, use {WTMP_PATH}.  /var/log/wtmp as FILE is common.")
@@ -131,6 +131,14 @@ fn parse_time_value(time_value: &str) -> UResult<OffsetDateTime> {
     let value = parse_datetime(time_value)
         .map_err(|_| USimpleError::new(1, format!("invalid time value \"{time_value}\"")))?;
 
+    // parse_datetime uses the current UTC offset for every date. Parsed again from
+    // the date it found, the value gets the offset of that date. A relative time
+    // would move once more, so it keeps the first result.
+    let value = match parse_datetime_at_date(value.into(), time_value) {
+        Ok(local) if local.naive_local() == value.naive_local() => local,
+        _ => value,
+    };
+
     let offset = UtcOffset::from_whole_seconds(value.offset().local_minus_utc())
         .map_err(|_| USimpleError::new(2, "failed to extract time zone offset"))?;
 
@@ -139,6 +147,12 @@ fn parse_time_value(time_value: &str) -> UResult<OffsetDateTime> {
             .expect("Invalid timestamp")
             .replace_offset(offset),
     )
+}
+
+/// Convert to the UTC offset in effect at `time`. `Utmpx::login_time` uses the
+/// current one, which is wrong across a daylight saving time change.
+fn to_local(time: OffsetDateTime) -> OffsetDateTime {
+    time.to_offset(UtcOffset::local_offset_at(time).unwrap_or(UtcOffset::UTC))
 }
 
 const RUN_LEVEL_STR: &str = "runlevel";
@@ -325,11 +339,7 @@ impl Last {
             .unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
             + Duration::from_nanos(nsecs);
 
-        let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
-
-        time.to_offset(offset)
-            .format(&time_format)
-            .unwrap_or_default()
+        to_local(time).format(&time_format).unwrap_or_default()
     }
 
     #[inline]
@@ -344,7 +354,9 @@ impl Last {
         // "%b %e %H:%M"
         let time_format: Vec<time::format_description::FormatItem> =
             time::format_description::parse(description).unwrap_or_default();
-        ut.login_time().format(&time_format).unwrap_or_default()
+        to_local(ut.login_time())
+            .format(&time_format)
+            .unwrap_or_default()
     }
 
     #[inline]
@@ -362,7 +374,7 @@ impl Last {
                 // "%H:%M"
                 let time_format: Vec<time::format_description::FormatItem> =
                     time::format_description::parse(&description).unwrap_or_default();
-                end_ut.format(&time_format).unwrap_or_default()
+                to_local(*end_ut).format(&time_format).unwrap_or_default()
             }
         }
     }
