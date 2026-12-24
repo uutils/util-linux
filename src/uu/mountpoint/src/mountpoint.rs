@@ -3,32 +3,43 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use clap::Arg;
 use clap::{crate_version, Command};
+use clap::{Arg, ArgAction};
 use std::env;
-#[cfg(not(windows))]
 use std::fs;
 #[cfg(not(windows))]
 use std::os::unix::fs::MetadataExt;
 use std::process;
 use uucore::error::{set_exit_code, strip_errno, UResult, USimpleError};
-use uucore::{format_usage, help_about, help_usage};
+use uucore::format_usage;
 
-const ABOUT: &str = help_about!("mountpoint.md");
-const USAGE: &str = help_usage!("mountpoint.md");
+const ABOUT: &str = "See if a directory or file is a mountpoint";
+const USAGE: &str = "\
+{} [-d|-q] directory|file
+{} -x device";
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let matches: clap::ArgMatches = uu_app().try_get_matches_from(args)?;
     let path = matches.get_one::<String>("path");
+    let quiet = matches.get_flag("quiet");
+    let nofollow = matches.get_flag("nofollow");
 
     if let Some(path) = path {
-        match is_mountpoint(path) {
-            Ok(true) => println!("{path} is a mountpoint"),
+        match check_path(path, nofollow) {
+            Ok(true) => {
+                if !quiet {
+                    println!("{path} is a mountpoint");
+                }
+            }
             Ok(false) => {
-                println!("{path} is not a mountpoint");
+                if !quiet {
+                    println!("{path} is not a mountpoint");
+                }
                 set_exit_code(32);
             }
+            // --quiet keeps the exit status but drops the message
+            Err(_) if quiet => set_exit_code(1),
             Err(e) => return Err(USimpleError::new(1, format!("{path}: {}", strip_errno(&e)))),
         }
     } else {
@@ -37,6 +48,15 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         process::exit(1);
     }
     Ok(())
+}
+
+/// With --nofollow a symbolic link is judged as the link itself, which is never a
+/// mount point, instead of what it points to.
+fn check_path(path: &str, nofollow: bool) -> std::io::Result<bool> {
+    if nofollow && fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Ok(false);
+    }
+    is_mountpoint(path)
 }
 
 /// A path is a mount point when the kernel lists it in mountinfo, which also
@@ -108,6 +128,19 @@ pub fn uu_app() -> Command {
         .about(ABOUT)
         .override_usage(format_usage(USAGE))
         .infer_long_args(true)
+        .arg(
+            Arg::new("quiet")
+                .short('q')
+                .long("quiet")
+                .action(ArgAction::SetTrue)
+                .help("Be quiet, only set the exit status"),
+        )
+        .arg(
+            Arg::new("nofollow")
+                .long("nofollow")
+                .action(ArgAction::SetTrue)
+                .help("Do not follow symlink"),
+        )
         .arg(
             Arg::new("path")
                 .value_name("PATH")

@@ -6,20 +6,21 @@
 use clap::{crate_version, Arg, ArgAction, Command};
 use regex::RegexBuilder;
 use serde::Serialize;
-use std::{cmp, collections::HashMap, fs};
+use std::{cmp, collections::HashMap, fs, path::PathBuf};
 use sysfs::CacheSize;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 mod options {
     pub const BYTES: &str = "bytes";
     pub const HEX: &str = "hex";
     pub const JSON: &str = "json";
+    pub const SYSROOT: &str = "sysroot";
 }
 
 mod sysfs;
 
-const ABOUT: &str = help_about!("lscpu.md");
-const USAGE: &str = help_usage!("lscpu.md");
+const ABOUT: &str = "display information about the CPU architecture";
+const USAGE: &str = "{} [OPTION]...";
 
 #[derive(Serialize)]
 struct CpuInfos {
@@ -80,30 +81,35 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         json: matches.get_flag(options::JSON),
     };
 
+    let sysroot = matches
+        .get_one::<PathBuf>(options::SYSROOT)
+        .expect("sysroot has a default value");
+
     let mut cpu_infos = CpuInfos::new();
 
     let mut arch_info = CpuInfo::new("Architecture", &get_architecture());
 
     // TODO: We just silently ignore failures to read `/proc/cpuinfo` currently and treat it as empty
     // Perhaps a better solution should be put in place, but what?
-    let contents = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+    let contents =
+        fs::read_to_string(sysfs::system_path(sysroot, "/proc/cpuinfo")).unwrap_or_default();
 
     if let Some(addr_sizes) = find_cpuinfo_value(&contents, "address sizes") {
         arch_info.add_child(CpuInfo::new("Address sizes", &addr_sizes))
     }
 
-    if let Some(byte_order) = sysfs::read_cpu_byte_order() {
+    if let Some(byte_order) = sysfs::read_cpu_byte_order(sysroot) {
         arch_info.add_child(CpuInfo::new("Byte Order", byte_order));
     }
 
     cpu_infos.push(arch_info);
 
-    let cpu_topology = sysfs::CpuTopology::new();
+    let cpu_topology = sysfs::CpuTopology::new(sysroot)?;
     let mut cores_info = CpuInfo::new("CPU(s)", &format!("{}", cpu_topology.cpus.len()));
 
     cores_info.add_child(CpuInfo::new(
         "On-line CPU(s) list",
-        &sysfs::read_online_cpus(),
+        &sysfs::read_online_cpus(sysroot)?,
     ));
 
     cpu_infos.push(cores_info);
@@ -125,21 +131,26 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 model_name_info.add_child(CpuInfo::new("Model", &model));
             }
 
-            let socket_count = &cpu_topology.socket_count();
-            let core_count = &cpu_topology.core_count();
+            // An empty online CPU list leaves no topology to derive counts
+            // from. Skip these fields instead of dividing by zero and
+            // panicking on incomplete sysfs data.
+            if !cpu_topology.cpus.is_empty() {
+                let socket_count = cpu_topology.socket_count();
+                let core_count = cpu_topology.core_count();
 
-            model_name_info.add_child(CpuInfo::new(
-                "Thread(s) per core",
-                &(cpu_topology.cpus.len() / core_count).to_string(),
-            ));
+                model_name_info.add_child(CpuInfo::new(
+                    "Thread(s) per core",
+                    &(cpu_topology.cpus.len() / core_count).to_string(),
+                ));
 
-            model_name_info.add_child(CpuInfo::new(
-                "Core(s) per socket",
-                &(core_count / socket_count).to_string(),
-            ));
-            model_name_info.add_child(CpuInfo::new("Socket(s)", &socket_count.to_string()));
+                model_name_info.add_child(CpuInfo::new(
+                    "Core(s) per socket",
+                    &(core_count / socket_count).to_string(),
+                ));
+                model_name_info.add_child(CpuInfo::new("Socket(s)", &socket_count.to_string()));
+            }
 
-            if let Some(freq_boost_enabled) = sysfs::read_freq_boost_state() {
+            if let Some(freq_boost_enabled) = sysfs::read_freq_boost_state(sysroot) {
                 let s = if freq_boost_enabled {
                     "enabled"
                 } else {
@@ -158,7 +169,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         cpu_infos.push(cache_info);
     }
 
-    let vulns = sysfs::read_cpu_vulnerabilities();
+    let vulns = sysfs::read_cpu_vulnerabilities(sysroot);
     if !vulns.is_empty() {
         let mut vuln_info = CpuInfo::new("Vulnerabilities", "");
         for vuln in vulns {
@@ -349,5 +360,14 @@ pub fn uu_app() -> Command {
                     The default is to print sizes in human-readable format (for example '512 KiB'). \
                     Setting this flag instead prints the decimal amount of bytes with no suffix.",
                 ),
+        )
+        .arg(
+            Arg::new(options::SYSROOT)
+                .short('s')
+                .long("sysroot")
+                .value_name("directory")
+                .value_parser(clap::value_parser!(PathBuf))
+                .default_value("/")
+                .help("Use the specified directory as system root"),
         )
 }
