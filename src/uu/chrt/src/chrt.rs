@@ -6,7 +6,7 @@
 
 use clap::builder::ValueParser;
 use clap::{crate_version, Arg, ArgAction, Command};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 #[cfg(target_os = "linux")]
 mod core;
@@ -24,8 +24,11 @@ mod request;
 #[cfg(target_os = "linux")]
 mod sched;
 
-const ABOUT: &str = help_about!("chrt.md");
-const USAGE: &str = help_usage!("chrt.md");
+const ABOUT: &str = "Show or change the real-time scheduling attributes of a process";
+const USAGE: &str = "\
+{} [options] [<priority>] <command> [<argument>...]
+{} --pid <policy-option> [options] [<priority>] <PID>
+{} --pid <PID>";
 
 pub(crate) mod options {
     pub const BATCH: &str = "batch";
@@ -58,14 +61,14 @@ mod linux {
     use crate::request::Invocation;
 
     pub(crate) fn run(args: impl uucore::Args) -> UResult<()> {
-        // Rust starts with SIGPIPE ignored; chrt(1) and the command it runs die
-        // of it. An inherited SIG_IGN is already lost here, so it is always reset.
+        // uucore keeps a SIGPIPE the caller ignored, but std resets it for the
+        // command on exec, so chrt takes the default action as well.
         uucore::signals::enable_pipe_errors()?;
 
         let matches = match crate::uu_app().try_get_matches_from(args) {
             Ok(matches) => matches,
-            // Help and version go out through `print`, which reports a failed
-            // write; uucore panics on one.
+            // Help and version go out through `print`, so that a failed write
+            // is reported in chrt(1)'s words.
             Err(error) if !error.use_stderr() => return Ok(print(&error.to_string())?),
             Err(error) => return Err(error.into()),
         };

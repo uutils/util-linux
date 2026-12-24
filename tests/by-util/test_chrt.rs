@@ -277,7 +277,7 @@ mod linux {
     // -- guards ----------------------------------------------------------------
 
     fn skipped_as_root() -> bool {
-        if uucore::process::geteuid() == 0 {
+        if nix::unistd::geteuid().is_root() {
             println!("test skipped: running as root would let the set succeed");
             return true;
         }
@@ -308,7 +308,7 @@ mod linux {
     /// holds only while someone else owns it: in a container the runner may.
     fn skipped_unless_someone_else_owns_pid_1() -> bool {
         use std::os::unix::fs::MetadataExt;
-        let euid = uucore::process::geteuid();
+        let euid = nix::unistd::geteuid().as_raw();
         let owner = std::fs::metadata("/proc/1").map(|metadata| metadata.uid());
         if owner.map_or(true, |uid| uid == euid) {
             println!("test skipped: pid 1 is not visibly someone else's");
