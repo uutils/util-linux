@@ -6,7 +6,7 @@
 
 use clap::builder::ValueParser;
 use clap::{crate_version, Arg, ArgAction, ArgGroup, Command};
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 #[cfg(target_os = "linux")]
 mod errors;
@@ -14,8 +14,12 @@ mod errors;
 mod ioprio;
 mod parse;
 
-const ABOUT: &str = help_about!("ionice.md");
-const USAGE: &str = help_usage!("ionice.md");
+const ABOUT: &str = "Show or change the I/O-scheduling class and priority of a process";
+const USAGE: &str = "\
+{} [options] -p <pid>...
+{} [options] -P <pgid>...
+{} [options] -u <uid>...
+{} [options] <command>";
 
 mod options {
     pub const CLASS: &str = "class";

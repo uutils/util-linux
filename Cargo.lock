@@ -1720,7 +1720,7 @@ dependencies = [
  "clap",
  "libc",
  "thiserror",
- "uucore 0.2.2",
+ "uucore",
 ]
 
 [[package]]
