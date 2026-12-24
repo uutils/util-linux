@@ -224,6 +224,72 @@ fn test_begins_is_the_first_record_when_records_are_skipped() {
     }
 }
 
+/// Write a session of one hour on tty2 that starts at `login`
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn write_session(at: &uutests::util::AtPath, login: u32) {
+    let mut records = vec![];
+    // USER_PROCESS and DEAD_PROCESS
+    for (ut_type, user, time) in [(7, "ferris", login), (8, "", login + 3600)] {
+        let mut record = [0; 384];
+        record[0] = ut_type;
+        record[8..12].copy_from_slice(b"tty2");
+        record[44..44 + user.len()].copy_from_slice(user.as_bytes());
+        record[340..344].copy_from_slice(&time.to_le_bytes());
+        records.extend(record);
+    }
+    at.write_bytes("wtmp", &records);
+}
+
+// The login, start and end of a session in winter and of one in summer. Whenever
+// the tests run, one of them has another offset than the current time.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+const WINTER_AND_SUMMER: [(u32, &str, &str); 2] = [
+    (
+        1_736_942_400,
+        "2025-01-15T07:00:00-05:00",
+        "2025-01-15T08:00:00-05:00",
+    ),
+    (
+        1_752_580_800,
+        "2025-07-15T08:00:00-04:00",
+        "2025-07-15T09:00:00-04:00",
+    ),
+];
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn test_daylight_saving_time() {
+    for (login, start, end) in WINTER_AND_SUMMER {
+        let (at, mut ucmd) = at_and_ucmd!();
+        write_session(&at, login);
+
+        ucmd.env("TZ", "EST5EDT,M3.2.0,M11.1.0")
+            .args(&["--nohostname", "--time-format=iso", "--file=wtmp"])
+            .succeeds()
+            .stdout_is(format!(
+                "ferris   tty2         {start} - {end} (01:00)\n\
+                 \nwtmp begins {start}\n"
+            ));
+    }
+}
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn test_since_until_daylight_saving_time() {
+    for (login, start, _) in WINTER_AND_SUMMER {
+        let (at, mut ucmd) = at_and_ucmd!();
+        write_session(&at, login);
+        // Without the offset
+        let time = &start[..19];
+
+        // Only a record at exactly this time is left
+        ucmd.env("TZ", "EST5EDT,M3.2.0,M11.1.0")
+            .args(&["--file=wtmp", "--since", time, "--until", time])
+            .succeeds()
+            .stdout_contains("ferris");
+    }
+}
+
 #[test]
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
 fn test_time_zone_behind_utc() {
