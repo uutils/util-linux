@@ -3,6 +3,9 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
+#[cfg(target_os = "linux")]
+mod errors;
+
 use clap::{crate_version, Arg, ArgAction, ArgGroup, Command};
 use uucore::error::UResult;
 use uucore::{format_usage, help_about, help_usage};
@@ -12,119 +15,84 @@ const USAGE: &str = help_usage!("runuser.md");
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use nix::unistd::{setgid, setgroups, setsid, setuid, Gid, Uid};
-    use std::env::var;
-    use std::error::Error;
-    use std::fs::read_to_string;
-    use std::io::Error as IOError;
+    use crate::errors::RunuserError;
+    use nix::unistd::{initgroups, setgid, setgroups, setuid, Gid, Uid};
+    use std::env::{set_current_dir, var};
+    use std::ffi::CString;
+    use std::os::unix::process::ExitStatusExt;
+    use std::path::PathBuf;
     use std::process::Command as RunCommand;
-    use uucore::error::{UResult, USimpleError};
-
-    pub fn get_conf(filename: &str, query: &str) -> Result<Option<Vec<String>>, IOError> {
-        let file = read_to_string(filename)?;
-        let line = file
-            .lines()
-            .find(|line| line.starts_with(&format!("{}:", query)));
-
-        match line {
-            Some(line) => {
-                let parts: Vec<String> = line.split(':').map(|s| s.to_string()).collect();
-
-                Ok(Some(parts))
-            }
-            None => Ok(None),
-        }
-    }
-
-    pub struct UserEntry {
-        pub uid: u32,
-        pub gid: u32,
-        pub home: String,
-        pub shell: String,
-    }
-
-    pub fn get_user_info(username: &str) -> Result<Option<UserEntry>, Box<dyn Error>> {
-        let info = get_conf("/etc/passwd", username)?;
-
-        match info {
-            Some(parts) => {
-                if parts.len() < 7 {
-                    return Err("Invalid passwd format".into());
-                }
-                let [_, _, ref uid_str, ref gid_str, _, ref home_dir, ref shell_path] = parts[0..7]
-                else {
-                    unreachable!()
-                };
-                let uid = uid_str.parse::<u32>()?;
-                let gid = gid_str.parse::<u32>()?;
-
-                Ok(Some(UserEntry {
-                    uid,
-                    gid,
-                    home: home_dir.to_string(),
-                    shell: shell_path.to_string(),
-                }))
-            }
-            None => Ok(None),
-        }
-    }
 
     #[cfg(target_os = "linux")]
-    pub fn get_group_info(groupname: &str) -> Result<Option<u32>, Box<dyn Error>> {
-        let info = get_conf("/etc/group", groupname)?;
-
-        match info {
-            Some(parts) => {
-                let gid = parts.get(2).ok_or("Invalid group format")?.parse::<u32>()?;
-
-                Ok(Some(gid))
+    pub fn set_ids(user: &str, uid: Uid, gid: Gid, supp_gids: &[Gid]) -> Result<(), RunuserError> {
+        if supp_gids.is_empty() {
+            let c_user = CString::new(user).unwrap();
+            initgroups(&c_user, gid)
+                .map_err(|e| RunuserError::SetWholeGroupFailed(user.to_string(), e))?;
+        } else {
+            let mut supp_gids = supp_gids.to_vec();
+            if !supp_gids.contains(&gid) {
+                supp_gids.push(gid);
             }
-            None => Ok(None),
+            setgroups(supp_gids.as_slice()).map_err(RunuserError::SetSuppGroupsFailed)?;
         }
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn set_ids(uid: u32, gid: u32, supp_gids: &Vec<Gid>) -> UResult<()> {
-        setgroups(supp_gids.as_slice())
-            .map_err(|e| USimpleError::new(1, format!("Failed to set supp Gid: {}", e)))?;
-        setgid(Gid::from_raw(gid))
-            .map_err(|e| USimpleError::new(1, format!("Failed to set Gid to {}: {}", gid, e)))?;
-        setuid(Uid::from_raw(uid))
-            .map_err(|e| USimpleError::new(1, format!("Failed to set Uid to {}: {}", uid, e)))?;
+        setgid(gid).map_err(|e| RunuserError::SetGidFailed(gid, e))?;
+        setuid(uid).map_err(|e| RunuserError::SetUidFailed(uid, e))?;
 
         Ok(())
     }
 
     pub fn prepare_env(
         cmd: &mut RunCommand,
-        home_dir: &str,
+        home_dir: &PathBuf,
         shell_path: &str,
         username: &str,
         preserve_env: bool,
         whitelist_env: &Vec<String>,
         is_login: bool,
     ) {
-        const ROOT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin";
+        // TODO: We're supposed to parse login.defs, aren't we?
+        const ROOT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+        const NONROOT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 
         if is_login {
             if preserve_env {
-                println!("--preserve-environment is ignored in case `--login` is enabled");
+                eprintln!("--preserve-environment is ignored in case `--login` is enabled");
             }
             cmd.env_clear();
-        }
-        if is_login || !preserve_env {
             match username {
                 "root" => {
                     cmd.env("PATH", ROOT_PATH);
                 }
                 _ => {
-                    cmd.env("PATH", "/usr/local/bin:/usr/bin:/bin");
+                    cmd.env("PATH", NONROOT_PATH);
                 }
             }
+            set_current_dir(home_dir).unwrap_or_else(|e| {
+                eprintln!(
+                    "Failed to change directory to {}: {}",
+                    home_dir.display(),
+                    e
+                );
+            });
             cmd.env("HOME", home_dir);
+            cmd.env("SHELL", shell_path);
             cmd.env("USER", username);
             cmd.env("LOGNAME", username);
-            cmd.env("SHELL", shell_path);
+            for item in ["TERM", "COLORTERM", "NO_COLOR"] {
+                if let Ok(val) = var(item) {
+                    cmd.env(item, val);
+                }
+            }
+        } else {
+            if !preserve_env {
+                cmd.env("HOME", home_dir);
+                cmd.env("SHELL", shell_path);
+                if username != "root" {
+                    cmd.env("USER", username);
+                    cmd.env("LOGNAME", username);
+                }
+            }
         }
         for item in whitelist_env {
             if !["HOME", "USER", "LOGNAME", "SHELL", "PATH"].contains(&item.as_str()) {
@@ -136,42 +104,62 @@ mod linux {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn run(cmd: &mut RunCommand) -> UResult<i32> {
+    pub fn run(cmd: &mut RunCommand) -> Result<i32, RunuserError> {
         let status = cmd
             .spawn()
             .map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => USimpleError::new(127, "command was not found"),
-                e => USimpleError::new(126, format!("Failed to spawn for process: {}", e)),
+                std::io::ErrorKind::NotFound => RunuserError::CommandNotFound,
+                _ => RunuserError::ProcessSpawnFailed(e),
             })?
             .wait()
-            .map_err(|e| USimpleError::new(126, format!("Failed to wait for process: {}", e)))?;
+            .map_err(RunuserError::ProcessWaitFailed)?;
 
-        Ok(status.code().unwrap_or(0))
+        Ok(status.code().unwrap_or(128 + status.signal().unwrap_or(0)))
     }
 
     #[cfg(target_os = "linux")]
-    pub fn sep_session() -> UResult<()> {
-        setsid().map_err(|e| USimpleError::new(1, format!("Failed to set Sid: {}", e)))?;
-
-        Ok(())
+    pub fn pick_shell(
+        arg: Option<&str>,
+        preserve_env: bool,
+        is_login: bool,
+        shell_passwd: Option<&str>,
+    ) -> String {
+        let second_option = match preserve_env && !is_login {
+            true => var("SHELL").ok().filter(|val| !val.is_empty()).unwrap_or(
+                shell_passwd
+                    .filter(|val| !val.is_empty())
+                    .unwrap_or("/bin/sh")
+                    .to_string(),
+            ),
+            false => shell_passwd
+                .filter(|val| !val.is_empty())
+                .unwrap_or("/bin/sh")
+                .to_string(),
+        };
+        arg.unwrap_or(&second_option).to_string()
     }
 }
 
 #[cfg(target_os = "linux")]
 use linux::*;
 #[cfg(target_os = "linux")]
-use uucore::error::USimpleError;
+use uucore::error::ExitCode;
 
 #[cfg(target_os = "linux")]
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
-    use nix::unistd::Gid;
+    use crate::errors::RunuserError;
+    use nix::unistd::{setsid, Group, User};
+    use std::os::unix::process::CommandExt;
+    use std::path::Path;
     use std::process::Command as RunCommand;
+
     let matches = uu_app().try_get_matches_from(args)?;
+
     let mut is_login = false;
     let mut command_args = Vec::new();
+
     if *matches.get_one::<bool>("login").unwrap_or(&false) {
-        command_args.push("-l".to_string());
         is_login = true;
     }
     if *matches.get_one::<bool>("fast").unwrap_or(&false) {
@@ -180,25 +168,22 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     if matches.contains_id("cmd") {
         let command = match matches.get_one::<String>("session_command") {
             Some(cmd) => cmd,
-            None => {
-                sep_session()?;
-                matches.get_one::<String>("command").unwrap()
-            }
+            None => matches.get_one::<String>("command").unwrap(),
         };
         command_args.push("-c".to_string());
         command_args.push(command.to_string());
     }
+
     let supp_gids = if let Some(supp_groups) = matches.get_many::<String>("supp_group") {
         let mut supp_gids = Vec::new();
 
         for supp_group in supp_groups {
-            supp_gids.push(Gid::from_raw(
-                get_group_info(supp_group)
-                    .map_err(|e| {
-                        USimpleError::new(1, format!("Failed to get supp group info: {}", e))
-                    })?
-                    .ok_or(USimpleError::new(1, "Supp group doesn't exist"))?,
-            ));
+            supp_gids.push(
+                Group::from_name(supp_group)
+                    .map_err(|e| RunuserError::SuppGroupRetrievalFailed(supp_group.clone(), e))?
+                    .ok_or(RunuserError::NoSuchSuppGroup(supp_group.clone()))?
+                    .gid,
+            );
         }
 
         Some(supp_gids)
@@ -207,12 +192,21 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     };
     let overwritten_gid = if let Some(overwritten_group) = matches.get_one::<String>("group") {
         Some(
-            get_group_info(overwritten_group)
-                .map_err(|e| USimpleError::new(1, format!("Failed to get group info: {}", e)))?
-                .ok_or(USimpleError::new(1, "Group doesn't exist"))?,
+            Group::from_name(overwritten_group)
+                .map_err(|e| RunuserError::GroupRetrievalFailed(overwritten_group.clone(), e))?
+                .ok_or(RunuserError::NoSuchGroup(overwritten_group.clone()))?
+                .gid,
         )
     } else {
-        None
+        match matches.get_one::<String>("supp_group") {
+            Some(group_name) => Some(
+                Group::from_name(group_name)
+                    .map_err(|e| RunuserError::GroupRetrievalFailed(group_name.clone(), e))?
+                    .ok_or(RunuserError::NoSuchGroup(group_name.clone()))?
+                    .gid,
+            ),
+            None => None,
+        }
     };
     let rest: Vec<String> = matches
         .get_many::<String>("rest")
@@ -221,22 +215,15 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         .collect::<Vec<_>>()
         .to_vec();
     let (username, path, command_args) = match matches.get_one::<String>("user") {
-        Some(username) => match matches.contains_id("cmd") {
-            true => (
-                Some(username.to_string()),
-                matches.get_one::<String>("shell").cloned(),
-                command_args,
-            ),
-            false => {
-                if rest.is_empty() {
-                    return Err(USimpleError::new(1, "Incorrect usage"));
-                }
-                let path = rest[0].clone();
-                let args = rest[1..].to_vec();
-
-                (Some(username.to_string()), Some(path), args)
+        Some(username) => {
+            if rest.is_empty() {
+                Err(RunuserError::IncorrectUsage)?;
             }
-        },
+            let path = rest[0].clone();
+            let args = rest[1..].to_vec();
+
+            (Some(username.to_string()), Some(path), args)
+        }
         None => {
             let mut rest = rest.clone();
             let mut username: Option<String> = None;
@@ -244,7 +231,6 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
             if let Some(arg) = rest.first() {
                 if arg == "-" {
                     is_login = true;
-                    command_args.push("-l".to_string());
                     rest.remove(0);
                 }
             }
@@ -252,37 +238,61 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 username = Some(arg.to_string());
                 rest.remove(0);
             }
-            match matches.contains_id("cmd") {
-                true => (
-                    username,
-                    matches.get_one::<String>("shell").cloned(),
-                    command_args,
-                ),
-                false => {
-                    command_args.extend(rest.clone());
+            command_args.extend(rest.clone());
 
-                    (username, None, command_args)
-                }
-            }
+            (
+                username,
+                matches.get_one::<String>("shell").cloned(),
+                command_args,
+            )
         }
     };
-    let user_info = get_user_info(&username.clone().unwrap_or("root".to_string()))
-        .map_err(|e| USimpleError::new(1, format!("Failed to get user info: {}", e)))?
-        .ok_or(USimpleError::new(1, "User doesn't exist"))?;
+    let username = username.unwrap_or("root".to_string());
+    let user_info = User::from_name(&username)
+        .map_err(|e| RunuserError::UserRetrievalFailed(username.clone(), e))?
+        .ok_or(RunuserError::NoSuchUser(username.clone()))?;
+    let picked_shell = pick_shell(
+        matches.get_one::<String>("shell").cloned().as_deref(),
+        *matches.get_one::<bool>("preserve_env").unwrap_or(&false),
+        is_login,
+        Some(&user_info.shell.to_string_lossy()),
+    );
+    let cmd_path = path.unwrap_or(picked_shell.clone());
+    let mut cmd = RunCommand::new(&cmd_path);
 
     set_ids(
+        &username,
         user_info.uid,
         overwritten_gid.unwrap_or(user_info.gid),
         &supp_gids.unwrap_or(Vec::new()),
     )?;
-
-    let mut cmd = RunCommand::new(path.unwrap_or(user_info.shell.clone()));
     cmd.args(&command_args);
+    if matches.contains_id("cmd") && matches.get_one::<String>("session_command").is_none() {
+        unsafe {
+            cmd.pre_exec(|| match setsid() {
+                Ok(_) => Ok(()),
+                Err(e) => Err(e.into()),
+            });
+        }
+    }
+
+    if matches.get_one::<String>("user").is_none() {
+        let arg0 = if let Some(val) = Path::new(&cmd_path).file_name() {
+            val.to_string_lossy().into_owned()
+        } else {
+            cmd_path.to_string()
+        };
+        if !is_login {
+            cmd.arg0(arg0);
+        } else {
+            cmd.arg0(format!("-{}", arg0));
+        }
+    }
     prepare_env(
         &mut cmd,
-        &user_info.home,
-        &user_info.shell,
-        &username.unwrap_or("root".to_string()),
+        &user_info.dir,
+        &picked_shell,
+        &username,
         *matches.get_one::<bool>("preserve_env").unwrap_or(&false),
         &matches
             .get_many::<String>("whitelist_env")
@@ -295,10 +305,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let status = run(&mut cmd)?;
 
     if status != 0 {
-        return Err(USimpleError::new(
-            status + 128,
-            format!("Process exited with status code {}", status),
-        ));
+        return Err(ExitCode::new(status));
     }
 
     Ok(())
@@ -323,7 +330,13 @@ pub fn uu_app() -> Command {
         .version(crate_version!())
         .about(ABOUT)
         .override_usage(format_usage(USAGE))
-        .arg(Arg::new("user").short('u').long("user").value_name("user"))
+        .arg(
+            Arg::new("user")
+                .short('u')
+                .long("user")
+                .value_name("user")
+                .conflicts_with_all(["shell", "fast", "command", "session_command", "login"]),
+        )
         .arg(
             Arg::new("preserve_env")
                 .short('p')
@@ -336,7 +349,9 @@ pub fn uu_app() -> Command {
                 .short('w')
                 .long("whitelist-environment")
                 .value_name("list")
-                .num_args(0..),
+                .num_args(1)
+                .value_delimiter(',')
+                .action(ArgAction::Append),
         )
         .arg(
             Arg::new("group")
@@ -346,9 +361,10 @@ pub fn uu_app() -> Command {
         )
         .arg(
             Arg::new("supp_group")
-                .short('F')
+                .short('G')
                 .long("supp-group")
-                .value_name("supp-group"),
+                .value_name("supp-group")
+                .action(ArgAction::Append),
         )
         .arg(
             Arg::new("login")
@@ -380,11 +396,5 @@ pub fn uu_app() -> Command {
                 .long("shell")
                 .value_name("shell"),
         )
-        .arg(
-            Arg::new("rest")
-                .num_args(0..)
-                .hide(true)
-                .allow_hyphen_values(true)
-                .trailing_var_arg(true),
-        )
+        .arg(Arg::new("rest").num_args(0..).hide(true))
 }
