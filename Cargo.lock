@@ -1753,6 +1753,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "nix 0.31.3",
+ "thiserror",
  "uucore 0.2.2",
 ]
 
