@@ -18,6 +18,7 @@ use std::os::linux::fs::MetadataExt;
 use std::{
     collections::HashMap,
     fs::{self, DirEntry, read_dir, read_to_string},
+    str::FromStr,
 };
 #[cfg(target_os = "linux")]
 use uucore::entries;
@@ -96,7 +97,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let namespace_type = matches
         .get_one::<String>("type")
-        .map(|s| NamespaceType::try_from(s.as_str()))
+        .map(|s| NamespaceType::from_str(s.as_str()))
         .transpose()?;
 
     let task = matches
@@ -540,10 +541,10 @@ impl NamespaceType {
     }
 }
 
-impl TryFrom<&str> for NamespaceType {
-    type Error = LsnsError;
+impl FromStr for NamespaceType {
+    type Err = LsnsError;
 
-    fn try_from(s: &str) -> Result<Self, Self::Error> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "cgroup" => Ok(NamespaceType::Cgroup),
             "ipc" => Ok(NamespaceType::Ipc),
