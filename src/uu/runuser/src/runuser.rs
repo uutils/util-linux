@@ -5,10 +5,12 @@
 
 use clap::{crate_version, Arg, ArgAction, ArgGroup, Command};
 use uucore::error::UResult;
-use uucore::{format_usage, help_about, help_usage};
+use uucore::format_usage;
 
-const ABOUT: &str = help_about!("runuser.md");
-const USAGE: &str = help_usage!("runuser.md");
+const ABOUT: &str = "run a command with substitute user and group ID";
+const USAGE: &str = "\
+{} [options] -u user [[--] command [argument...]]
+{} [options] [-] [user [argument...]]";
 
 #[cfg(target_os = "linux")]
 mod errors;
