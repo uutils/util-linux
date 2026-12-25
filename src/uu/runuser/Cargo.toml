@@ -14,3 +14,4 @@ path = "src/main.rs"
 uucore = { workspace = true }
 clap = { workspace = true }
 nix = { workspace = true, features = ["process", "user"] }
+thiserror = { workspace = true }
