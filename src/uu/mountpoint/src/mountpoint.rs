@@ -6,7 +6,6 @@
 use clap::{crate_version, Command};
 use clap::{Arg, ArgAction};
 use std::env;
-#[cfg(not(windows))]
 use std::fs;
 #[cfg(not(windows))]
 use std::os::unix::fs::MetadataExt;
@@ -24,9 +23,10 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let matches: clap::ArgMatches = uu_app().try_get_matches_from(args)?;
     let path = matches.get_one::<String>("path");
     let quiet = matches.get_flag("quiet");
+    let nofollow = matches.get_flag("nofollow");
 
     if let Some(path) = path {
-        match is_mountpoint(path) {
+        match check_path(path, nofollow) {
             Ok(true) => {
                 if !quiet {
                     println!("{path} is a mountpoint");
@@ -48,6 +48,15 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         process::exit(1);
     }
     Ok(())
+}
+
+/// With --nofollow a symbolic link is judged as the link itself, which is never a
+/// mount point, instead of what it points to.
+fn check_path(path: &str, nofollow: bool) -> std::io::Result<bool> {
+    if nofollow && fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Ok(false);
+    }
+    is_mountpoint(path)
 }
 
 /// A path is a mount point when the kernel lists it in mountinfo, which also
@@ -125,6 +134,12 @@ pub fn uu_app() -> Command {
                 .long("quiet")
                 .action(ArgAction::SetTrue)
                 .help("Be quiet, only set the exit status"),
+        )
+        .arg(
+            Arg::new("nofollow")
+                .long("nofollow")
+                .action(ArgAction::SetTrue)
+                .help("Do not follow symlink"),
         )
         .arg(
             Arg::new("path")
