@@ -16,34 +16,32 @@ fn test_invalid_arg() {
 fn invalid_user() {
     new_ucmd!()
         .arg("--user=fools_have_this_username")
-        .arg("--command=\"echo hello_world\"")
+        .arg("echo hello world")
         .fails()
         .code_is(1)
-        .stderr_contains("User doesn't exist");
+        .stderr_contains("User fools_have_this_username doesn't exist");
 }
 
 #[test]
 #[cfg(target_os = "linux")]
 fn invalid_group() {
     new_ucmd!()
-        .arg("--user=root")
         .arg("--group=hopefully_nonexistant_group")
-        .arg("--command=\"echo hello_world\"")
+        .arg("--user=root")
         .fails()
         .code_is(1)
-        .stderr_contains("Group doesn't exist");
+        .stderr_contains("Group hopefully_nonexistant_group doesn't exist");
 }
 
 #[test]
 #[cfg(target_os = "linux")]
 fn invalid_supp_group() {
     new_ucmd!()
-        .arg("--user=root")
         .arg("--supp-group=does_anyone_read_this")
-        .arg("--command=\"echo hello_world\"")
+        .arg("--user=root")
         .fails()
         .code_is(1)
-        .stderr_contains("Supp group doesn't exist");
+        .stderr_contains("Supp group does_anyone_read_this doesn't exist");
 }
 
 #[test]
@@ -56,6 +54,7 @@ fn missing_command() {
         .stderr_contains("Incorrect usage");
 }
 
+#[test]
 #[cfg(not(target_os = "linux"))]
 fn unsupported_platform() {
     new_ucmd!()
