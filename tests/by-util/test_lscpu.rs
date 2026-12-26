@@ -116,9 +116,19 @@ fn test_invalid_arg() {
 }
 
 #[test]
-#[ignore = "not yet implemented"]
+#[cfg(target_os = "linux")]
 fn test_hex() {
-    new_ucmd!().arg("--hex").succeeds().stdout_contains("0x");
+    let test_root = TestSysCpu::new();
+
+    let res = new_ucmd!()
+        .arg("--hex")
+        .arg("-s")
+        .arg(test_root.path())
+        .succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "On-line CPU(s) mask", "3");
+    assert!(!stdout.contains("On-line CPU(s) list"));
 }
 
 #[test]
@@ -429,6 +439,19 @@ fn test_sysroot_invalid_cpu_list() {
         .fails()
         .code_is(1)
         .stderr_contains("Invalid CPU index value: abc");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_sysroot_cpu_list_is_canonicalized() {
+    let test_root = TestSysCpu::new();
+    test_root.write_relative("sys/devices/system/cpu/online", "1,0,1\n");
+
+    let res = new_ucmd!().arg("-s").arg(test_root.path()).succeeds();
+    let stdout = res.no_stderr().stdout_str();
+
+    assert_field(stdout, "CPU(s)", "2");
+    assert_field(stdout, "On-line CPU(s) list", "0-1");
 }
 
 #[test]

@@ -17,6 +17,7 @@ mod options {
     pub const SYSROOT: &str = "sysroot";
 }
 
+mod cpu_set;
 mod sysfs;
 
 const ABOUT: &str = "display information about the CPU architecture";
@@ -68,7 +69,7 @@ impl CpuInfos {
 struct OutputOptions {
     bytes: bool,
     json: bool,
-    _hex: bool,
+    hex: bool,
 }
 
 #[uucore::main]
@@ -77,7 +78,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let output_opts = OutputOptions {
         bytes: matches.get_flag(options::BYTES),
-        _hex: matches.get_flag(options::HEX),
+        hex: matches.get_flag(options::HEX),
         json: matches.get_flag(options::JSON),
     };
 
@@ -104,13 +105,15 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     cpu_infos.push(arch_info);
 
-    let cpu_topology = sysfs::CpuTopology::new(sysroot)?;
+    let online_cpus = cpu_set::CpuSet::parse(&sysfs::read_online_cpus(sysroot)?)?;
+    let cpu_topology = sysfs::CpuTopology::new(sysroot, &online_cpus)?;
     let mut cores_info = CpuInfo::new("CPU(s)", &format!("{}", cpu_topology.cpus.len()));
 
-    cores_info.add_child(CpuInfo::new(
-        "On-line CPU(s) list",
-        &sysfs::read_online_cpus(sysroot)?,
-    ));
+    if output_opts.hex {
+        cores_info.add_child(CpuInfo::new("On-line CPU(s) mask", &online_cpus.to_hex()));
+    } else {
+        cores_info.add_child(CpuInfo::new("On-line CPU(s) list", &online_cpus.to_list()));
+    }
 
     cpu_infos.push(cores_info);
 
