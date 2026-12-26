@@ -32,9 +32,82 @@ fn test_time() {
 }
 
 #[test]
-fn test_arg_conflict() {
-    new_ucmd!().args(&["-r", "-t"]).fails().code_is(1);
-    new_ucmd!().args(&["--time", "--random"]).fails().code_is(1);
+fn test_last_type_wins() {
+    assert_ver_eq(new_ucmd!().args(&["-r", "-t"]), uuid::Version::Mac);
+    assert_ver_eq(
+        new_ucmd!().args(&["--time", "--random"]),
+        uuid::Version::Random,
+    );
+    new_ucmd!()
+        .args(&["-r", "-m", "-n", "@dns", "-N", "example.com"])
+        .succeeds()
+        .stdout_only("9073926b-929f-31c2-abc9-fad77ae3e8eb\n");
+}
+
+#[test]
+fn test_hex_name() {
+    // "6161" is the hex form of "aa"
+    let plain = new_ucmd!()
+        .args(&["-m", "-n", "@dns", "-N", "aa"])
+        .succeeds()
+        .stdout_move_str();
+    new_ucmd!()
+        .args(&["-m", "-n", "@dns", "-x", "-N", "6161"])
+        .succeeds()
+        .stdout_only(plain);
+    for name in ["616", "61 61", "0x61", "61G1"] {
+        new_ucmd!()
+            .args(&["-m", "-n", "@dns", "-x", "-N", name])
+            .fails()
+            .code_is(1)
+            .stderr_contains("not a valid hex string");
+    }
+}
+
+#[test]
+fn test_operands_are_ignored() {
+    new_ucmd!().arg("operand").succeeds();
+}
+
+#[test]
+fn test_check_order_and_messages() {
+    new_ucmd!()
+        .args(&["-m", "-N", "a"])
+        .fails()
+        .code_is(1)
+        .stderr_contains("--name requires --namespace argument");
+    new_ucmd!()
+        .args(&["-m", "-n", "@dns"])
+        .fails()
+        .stderr_contains("--namespace requires --name argument");
+    new_ucmd!()
+        .args(&["-n", "@dns", "-N", "a"])
+        .fails()
+        .stderr_contains("--namespace requires --md5 or --sha1");
+    new_ucmd!()
+        .arg("-m")
+        .fails()
+        .stderr_contains("--md5 or --sha1 requires --namespace argument");
+    // the namespace is only parsed once the other checks have passed
+    new_ucmd!()
+        .args(&["-n", "foo", "-N", "a"])
+        .fails()
+        .stderr_contains("--namespace requires --md5 or --sha1");
+    new_ucmd!()
+        .args(&["-n", "foo"])
+        .fails()
+        .stderr_contains("--namespace requires --name argument");
+    new_ucmd!()
+        .args(&["-m", "-x", "-n", "foo", "-N", "zz"])
+        .fails()
+        .stderr_contains("not a valid hex string");
+    new_ucmd!()
+        .args(&["-xx", "-m", "-n", "@dns", "-N", "6161"])
+        .succeeds();
+    // the last -N is used, even when it looks like an option
+    new_ucmd!()
+        .args(&["-n", "@dns", "-N", "a", "-N", "-m", "-m"])
+        .succeeds();
 }
 
 #[test]
@@ -94,7 +167,7 @@ fn test_uuid_namespace() {
             .args(&["-s", "-n", namespace, "-N", "a"])
             .fails()
             .code_is(1)
-            .stderr_contains(format!("Invalid namespace {namespace}."));
+            .stderr_contains(format!("invalid uuid for namespace: '{namespace}'"));
     }
 }
 
