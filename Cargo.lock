@@ -1618,6 +1618,7 @@ dependencies = [
  "uu_blockdev",
  "uu_cal",
  "uu_chcpu",
+ "uu_chrt",
  "uu_ctrlaltdel",
  "uu_dmesg",
  "uu_fsfreeze",
@@ -1670,6 +1671,16 @@ dependencies = [
  "clap",
  "libc",
  "rangemap",
+ "thiserror",
+ "uucore",
+]
+
+[[package]]
+name = "uu_chrt"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "libc",
  "thiserror",
  "uucore",
 ]
