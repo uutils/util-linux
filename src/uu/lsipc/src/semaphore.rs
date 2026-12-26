@@ -380,7 +380,7 @@ pub(crate) fn print_global(
         ),
         (
             c"SEMMSL",
-            c"Max semaphores per semaphore set",
+            c"Max semaphores per semaphore set.",
             None,
             limits.sem_msl,
         ),
@@ -413,7 +413,7 @@ pub(crate) fn describe(
     if let Some(id) = id
         && sys_v_ipc.0.len() != 1
     {
-        eprintln!("id {id} not found");
+        eprintln!("lsipc: id {id} not found");
         return Ok(());
     }
 
