@@ -14,7 +14,7 @@ const USAGE: &str = "{} [options] <program> [argument ...]";
 #[cfg(target_family = "unix")]
 mod unix {
     pub use std::ffi::{OsStr, OsString};
-    pub use std::os::unix::process::CommandExt;
+    pub use std::os::unix::process::{CommandExt, ExitStatusExt};
     pub use std::{io, process};
     pub use uucore::error::{FromIo, UIoError, UResult};
 
@@ -28,9 +28,6 @@ mod unix {
     pub fn report_failure_to_exec(error: io::Error, executable: &OsStr, set_error: bool) {
         let kind = error.kind();
 
-        // FIXME: POSIX wants certain exit statuses for specific errors, should
-        // these be handled by uucore::error? We should be able to just return
-        // the UError here.
         uucore::show_error!(
             "failed to execute {}: {}",
             executable.to_string_lossy(),
@@ -38,23 +35,46 @@ mod unix {
         );
 
         if set_error {
-            if kind == io::ErrorKind::NotFound {
-                uucore::error::set_exit_code(127);
-            } else if kind == io::ErrorKind::PermissionDenied {
-                uucore::error::set_exit_code(126);
-            }
+            // Match util-linux' errexec(): a missing program is reported as
+            // 127, every other exec failure as 126.
+            uucore::error::set_exit_code(if kind == io::ErrorKind::NotFound {
+                127
+            } else {
+                126
+            });
+        }
+    }
+
+    #[derive(Debug)]
+    pub enum PrepareError {
+        Setsid(io::Error),
+        ControllingTty(io::Error),
+    }
+
+    impl PrepareError {
+        pub fn report(self) {
+            let (context, error) = match self {
+                Self::Setsid(error) => ("failed to create a new session", error),
+                Self::ControllingTty(error) => ("failed to set the controlling terminal", error),
+            };
+
+            uucore::show_error!("{context}: {}", UIoError::from(error));
         }
     }
 
     // This function will be potentially called after a fork(), so what it can do
     // is quite restricted. This is the meat of the program.
-    pub fn prepare_child(take_controlling_tty: bool) -> io::Result<()> {
+    pub fn prepare_child(take_controlling_tty: bool) -> Result<(), PrepareError> {
         // SAFETY: this is effectively a wrapper to the setsid syscall.
         let pid = unsafe { libc::setsid() };
 
-        // We fork if we are already a group leader, so an error
-        // here should be impossible.
-        assert_eq!(pid, process::id() as i32);
+        // We fork if we are already a group leader, so an error here should
+        // be impossible. Return it anyway: this runs in the child after
+        // fork(), where panicking is not safe.
+        if pid < 0 {
+            return Err(PrepareError::Setsid(io::Error::last_os_error()));
+        }
+        debug_assert_eq!(pid, process::id() as i32);
 
         // On some platforms (i.e. aarch64 Linux) TIOCSCTTY is the same type as the second argument,
         // but on some it is u64, while the expected type is u32.
@@ -62,18 +82,7 @@ mod unix {
         // to the syscall.
         #[allow(clippy::useless_conversion)]
         if take_controlling_tty && unsafe { libc::ioctl(0, libc::TIOCSCTTY.into(), 1) } < 0 {
-            // This is unfortunate, but we are bound by the Result type pre_exec requires,
-            // as well as the limitations imposed by this being executed post-fork().
-            // Ideally we would return an io::Error of the Other kind so that we could handle
-            // everything at the same place, but that would require an allocation.
-            uucore::show_error!(
-                "failed to set the controlling terminal: {}",
-                UIoError::from(io::Error::last_os_error())
-            );
-
-            // SAFETY: this is actually safer than calling process::exit(), as that may
-            // allocate, which is not safe post-fork.
-            unsafe { libc::_exit(1) };
+            return Err(PrepareError::ControllingTty(io::Error::last_os_error()));
         }
         Ok(())
     }
@@ -97,7 +106,23 @@ mod unix {
 
         match child.wait() {
             Ok(status) => {
-                uucore::error::set_exit_code(status.code().unwrap());
+                let exit_code = match (status.code(), status.signal()) {
+                    (Some(code), _) => code,
+                    (None, Some(signal)) => {
+                        uucore::show_error!("child {} did not exit normally", child.id());
+                        128 + signal
+                    }
+                    (None, None) => {
+                        return Err(uucore::error::USimpleError::new(
+                            1,
+                            format!(
+                                "child {} exited with an unknown status: {status:?}",
+                                child.id()
+                            ),
+                        ));
+                    }
+                };
+                uucore::error::set_exit_code(exit_code);
                 Ok(())
             }
             Err(error) => {
@@ -133,10 +158,19 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     to_run.args(arguments.iter());
 
     // SAFETY: pre_exec() happens post-fork, so the process can potentially
-    // be in a broken state; allocations are not safe, and we should exit
-    // as soon as possible if we cannot go ahead.
+    // be in a broken state. Do not return errors through pre_exec(): std
+    // reports them as exec failures and loses the failure context. Report
+    // the specific error and exit directly instead.
     unsafe {
-        to_run.pre_exec(move || prepare_child(take_controlling_tty));
+        to_run.pre_exec(move || match prepare_child(take_controlling_tty) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                error.report();
+                // SAFETY: this is safer than process::exit(), which may
+                // allocate and is not safe post-fork.
+                libc::_exit(1)
+            }
+        });
     };
 
     if force_fork || already_group_leader() {
@@ -199,4 +233,51 @@ pub fn uu_app() -> Command {
                 .value_parser(ValueParser::os_string())
                 .num_args(1..),
         )
+}
+
+#[cfg(all(test, target_family = "unix"))]
+mod tests {
+    use super::unix::{prepare_child, PrepareError};
+    use std::env;
+    use std::process::{self, Command};
+
+    const CHILD_ENV: &str = "UU_SETSID_TEST_SETSID_FAILURE";
+    const TEST_NAME: &str = "tests::prepare_child_reports_setsid_failure";
+
+    // Calling setsid(2) from a process group leader fails with EPERM. The
+    // function runs in the child after fork(), so it must return an error
+    // instead of panicking/asserting.
+    #[test]
+    fn prepare_child_reports_setsid_failure() {
+        if env::var_os(CHILD_ENV).is_some() {
+            // Spawned by the parent branch below, so it is safe to change our
+            // own process group. Making ourselves a group leader forces
+            // setsid(2) to fail.
+            unsafe { libc::setpgid(0, 0) };
+            if unsafe { libc::getpgrp() } != process::id() as i32 {
+                process::exit(2);
+            }
+
+            match prepare_child(false) {
+                Ok(()) => process::exit(3),
+                Err(PrepareError::Setsid(error)) if error.raw_os_error() == Some(libc::EPERM) => {
+                    process::exit(0)
+                }
+                Err(_) => process::exit(4),
+            }
+        }
+
+        // Run the child scenario in a fresh process: the test harness is
+        // multithreaded and forking it here would not be safe.
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", TEST_NAME, "--nocapture"])
+            .env(CHILD_ENV, "1")
+            .status()
+            .expect("failed to spawn the test binary");
+
+        assert!(
+            status.success(),
+            "prepare_child should report a setsid failure as an error, not panic (child status: {status})"
+        );
+    }
 }
