@@ -87,12 +87,19 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let mut cpu_infos = CpuInfos::new();
 
-    let mut arch_info = CpuInfo::new("Architecture", &get_architecture());
+    let architecture = get_architecture();
+    let mut arch_info = CpuInfo::new("Architecture", &architecture);
 
     // TODO: We just silently ignore failures to read `/proc/cpuinfo` currently and treat it as empty
     // Perhaps a better solution should be put in place, but what?
     let contents =
         fs::read_to_string(sysfs::system_path(sysroot, "/proc/cpuinfo")).unwrap_or_default();
+
+    let flags = find_cpuinfo_value_any(&contents, CPU_FEATURE_KEYS);
+
+    if let Some(op_modes) = get_cpu_op_modes(&architecture, flags.as_deref()) {
+        arch_info.add_child(CpuInfo::new("CPU op-mode(s)", &op_modes));
+    }
 
     if let Some(addr_sizes) = find_cpuinfo_value(&contents, "address sizes") {
         arch_info.add_child(CpuInfo::new("Address sizes", &addr_sizes))
@@ -114,9 +121,19 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     cpu_infos.push(cores_info);
 
+    let stepping = find_cpuinfo_value(&contents, "stepping");
+    let microcode = find_cpuinfo_value(&contents, "microcode");
+    let bogomips = find_cpuinfo_value_any(&contents, BOGOMIPS_KEYS).map(|value| {
+        value
+            .parse::<f64>()
+            .map(|value| format!("{value:.2}"))
+            .unwrap_or(value)
+    });
+
     // TODO: This is currently quite verbose and doesn't strictly respect the hierarchy of `/proc/cpuinfo` contents
     // ie. the file might contain multiple sections, each with their own vendor_id/model name etc. but right now
     // we're just taking whatever our regex matches first and using that
+    let mut cpu_details_added = false;
     if let Some(vendor) = find_cpuinfo_value(&contents, "vendor_id") {
         let mut vendor_info = CpuInfo::new("Vendor ID", &vendor);
 
@@ -129,6 +146,14 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
             if let Some(model) = find_cpuinfo_value(&contents, "model") {
                 model_name_info.add_child(CpuInfo::new("Model", &model));
+            }
+
+            if let Some(stepping) = &stepping {
+                model_name_info.add_child(CpuInfo::new("Stepping", stepping));
+            }
+
+            if let Some(microcode) = &microcode {
+                model_name_info.add_child(CpuInfo::new("Microcode version", microcode));
             }
 
             // An empty online CPU list leaves no topology to derive counts
@@ -150,6 +175,10 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 model_name_info.add_child(CpuInfo::new("Socket(s)", &socket_count.to_string()));
             }
 
+            if let Some(bogomips) = &bogomips {
+                model_name_info.add_child(CpuInfo::new("BogoMIPS", bogomips));
+            }
+
             if let Some(freq_boost_enabled) = sysfs::read_freq_boost_state(sysroot) {
                 let s = if freq_boost_enabled {
                     "enabled"
@@ -159,10 +188,30 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 model_name_info.add_child(CpuInfo::new("Frequency boost", s));
             }
 
+            if let Some(flags) = &flags {
+                model_name_info.add_child(CpuInfo::new("Flags", flags));
+            }
+
             vendor_info.add_child(model_name_info);
+            cpu_details_added = true;
         }
 
         cpu_infos.push(vendor_info);
+    }
+
+    if !cpu_details_added {
+        if let Some(stepping) = &stepping {
+            cpu_infos.push(CpuInfo::new("Stepping", stepping));
+        }
+        if let Some(microcode) = &microcode {
+            cpu_infos.push(CpuInfo::new("Microcode version", microcode));
+        }
+        if let Some(bogomips) = &bogomips {
+            cpu_infos.push(CpuInfo::new("BogoMIPS", bogomips));
+        }
+        if let Some(flags) = &flags {
+            cpu_infos.push(CpuInfo::new("Flags", flags));
+        }
     }
 
     if let Some(cache_info) = calculate_cache_totals(cpu_topology.cpus, &output_opts) {
@@ -307,6 +356,54 @@ fn find_cpuinfo_value(contents: &str, key: &str) -> Option<String> {
         .next()
         .map(|cap| cap[1].to_string());
     value
+}
+
+const CPU_FEATURE_KEYS: &[&str] = &[
+    "flags",            // x86
+    "Features",         // ARM/ARM64
+    "features",         // s390
+    "ASEs implemented", // MIPS
+    "type",             // sparc64
+];
+
+const BOGOMIPS_KEYS: &[&str] = &["bogomips", "BogoMIPS", "bogomips per cpu"];
+
+fn find_cpuinfo_value_any(contents: &str, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .find_map(|key| find_cpuinfo_value(contents, key))
+}
+
+fn get_cpu_op_modes(architecture: &str, flags: Option<&str>) -> Option<String> {
+    let mut bit32 = matches!(
+        architecture,
+        "x86" | "x86_64" | "s390" | "s390x" | "sparc" | "sparc64"
+    );
+    let mut bit64 = matches!(
+        architecture,
+        "x86_64"
+            | "s390x"
+            | "sparc64"
+            | "aarch64"
+            | "ppc64"
+            | "ppc64le"
+            | "riscv64"
+            | "loongarch64"
+    );
+
+    if let Some(flags) = flags {
+        let has_flag = |wanted: &str| flags.split_whitespace().any(|flag| flag == wanted);
+        if has_flag("lm") || has_flag("zarch") || has_flag("sun4v") || has_flag("sun4u") {
+            bit32 = true;
+            bit64 = true;
+        }
+    }
+
+    match (bit32, bit64) {
+        (true, true) => Some("32-bit, 64-bit".to_string()),
+        (true, false) => Some("32-bit".to_string()),
+        (false, true) => Some("64-bit".to_string()),
+        (false, false) => None,
+    }
 }
 
 // TODO: This is non-exhaustive and assumes that compile-time arch is the same as runtime
