@@ -28,7 +28,7 @@ fn test_basic_usage() {
 #[test]
 fn test_verbose() {
     let res = new_ucmd!().arg("--verbose").succeeds();
-    res.stderr_contains("Got 128 bytes from randomness source");
+    res.stderr_contains("Got 128 bytes from getrandom() function");
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn test_char_device_input() {
         .succeeds();
 
     res_verbose.stderr_contains("Got 4096 bytes from /dev/zero");
-    res_verbose.stderr_contains("Got 128 bytes from randomness source"); // Ensure internal randomness is still added
+    res_verbose.stderr_contains("Got 128 bytes from getrandom() function"); // Ensure internal randomness is still added
 
     let stdout_verbose = res_verbose.stdout_str().trim_end();
     assert_eq!(stdout_verbose.len(), 32);
@@ -209,4 +209,32 @@ fn test_max_size_limits() {
         "Got 4096 bytes from {}",
         file.path().to_str().unwrap()
     ));
+}
+
+#[test]
+fn test_verbose_repeated_and_operands_ignored() {
+    let mut file = NamedTempFile::new().unwrap();
+    file.write_all(b"seed").unwrap();
+    let path = file.path().to_str().unwrap().to_string();
+
+    new_ucmd!()
+        .args(&["-v", "-v", "operand", "-f", &path])
+        .succeeds()
+        .stderr_contains("Got 4 bytes from")
+        .stderr_contains("Got 128 bytes from getrandom() function");
+}
+
+#[test]
+fn test_unreadable_seed_counts_as_empty() {
+    let (at, mut ucmd) = uutests::at_and_ucmd!();
+    at.mkdir("dir");
+    let result = ucmd.args(&["-v", "-f", "dir"]).succeeds();
+    // Unix opens a directory and fails to read it; Windows refuses to open it,
+    // and a seed that cannot be opened is skipped.
+    #[cfg(unix)]
+    result.stderr_contains("Got 0 bytes from dir");
+    #[cfg(not(unix))]
+    result
+        .stderr_contains("mcookie: cannot open dir: ")
+        .stderr_does_not_contain("bytes from dir");
 }
