@@ -5,7 +5,7 @@
 
 mod utils;
 
-use clap::builder::{EnumValueParser, PossibleValue, PossibleValuesParser};
+use clap::builder::{EnumValueParser, PossibleValue};
 use clap::{crate_version, Command, ValueEnum};
 use clap::{Arg, ArgAction};
 use std::ffi::OsStr;
@@ -62,6 +62,8 @@ enum LsmemError {
     ReadBlockDir { path: PathBuf, source: UIoError },
     #[error("Failed to open {name}: {source}")]
     OpenBlock { name: String, source: UIoError },
+    #[error("unknown column: {0}")]
+    UnknownColumn(String),
 }
 
 impl UError for LsmemError {}
@@ -77,23 +79,16 @@ enum Column {
     Zones,
 }
 
-impl ValueEnum for Column {
-    fn value_variants<'a>() -> &'a [Self] {
-        &[
-            Column::Range,
-            Column::Size,
-            Column::State,
-            Column::Removable,
-            Column::Block,
-            Column::Node,
-            Column::Zones,
-        ]
-    }
-
-    fn to_possible_value(&self) -> Option<PossibleValue> {
-        Some(PossibleValue::new(self.get_name()))
-    }
-}
+/// All supported output columns, in display order for `--output-all`.
+const ALL_COLUMNS: &[Column] = &[
+    Column::Range,
+    Column::Size,
+    Column::State,
+    Column::Removable,
+    Column::Block,
+    Column::Node,
+    Column::Zones,
+];
 
 /// Default columns to display if none are explicitly specified.
 const DEFAULT_COLUMNS: &[Column] = &[
@@ -103,13 +98,40 @@ const DEFAULT_COLUMNS: &[Column] = &[
     Column::Removable,
     Column::Block,
 ];
-/// Which columns (attributes) are possible to split memory blocks to ranges on.
-const SPLIT_COLUMNS: &[Column] = &[
-    Column::State,
-    Column::Removable,
-    Column::Node,
-    Column::Zones,
-];
+
+impl FromStr for Column {
+    type Err = ();
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        ALL_COLUMNS
+            .iter()
+            .copied()
+            .find(|col| col.get_name().eq_ignore_ascii_case(input))
+            .ok_or(())
+    }
+}
+
+/// Parses a comma-separated list of column names (case-insensitively).
+fn parse_column_list(list: &str) -> Result<Vec<Column>, LsmemError> {
+    let mut columns = Vec::new();
+    let mut rest = list;
+    loop {
+        let (name, next) = match rest.split_once(',') {
+            Some((name, next)) => (name, Some(next)),
+            None => (rest, None),
+        };
+        // util-linux lsmem reports the rest of the list starting at the unknown name.
+        let column = name
+            .parse::<Column>()
+            .map_err(|()| LsmemError::UnknownColumn(rest.to_owned()))?;
+        columns.push(column);
+        match next {
+            Some(next) => rest = next,
+            None => break,
+        }
+    }
+    Ok(columns)
+}
 
 impl Column {
     fn get_name(self) -> &'static str {
@@ -126,14 +148,6 @@ impl Column {
 
     fn get_float_right(self) -> bool {
         self != Column::Range
-    }
-
-    fn get_width_hint(self) -> usize {
-        if self == Column::Size {
-            5
-        } else {
-            self.get_name().len()
-        }
     }
 
     fn get_help(self) -> &'static str {
@@ -589,13 +603,31 @@ fn create_table_rows(lsmem: &Lsmem, opts: &Options) -> Vec<TableRow> {
     table_rows
 }
 
+fn format_cell(value: &str, column: Column, width: usize, is_last: bool) -> String {
+    // util-linux lsmem omits trailing padding on the last column, including empty right-aligned cells.
+    if is_last && (!column.get_float_right() || value.is_empty()) {
+        value.to_owned()
+    } else if column.get_float_right() {
+        format!("{value:>width$}")
+    } else {
+        format!("{value:<width$}")
+    }
+}
+
 fn print_table(lsmem: &Lsmem, opts: &Options) {
     let table_rows = create_table_rows(lsmem, opts);
     let mut col_widths = vec![0; opts.columns.len()];
 
-    // Initialize column widths based on pre-defined width hints
-    for (i, column) in opts.columns.iter().enumerate() {
-        col_widths[i] = column.get_width_hint();
+    // With --noheadings, util-linux 2.42 lsmem sizes columns by data only,
+    // except SIZE which keeps a minimum width of 5.
+    for (i, &column) in opts.columns.iter().enumerate() {
+        col_widths[i] = if !opts.noheadings {
+            column.get_name().len()
+        } else if column == Column::Size {
+            5
+        } else {
+            0
+        };
     }
 
     // Calculate minimum column widths based on the actual data
@@ -605,61 +637,74 @@ fn print_table(lsmem: &Lsmem, opts: &Options) {
         }
     }
 
+    let last_idx = opts.columns.len().saturating_sub(1);
     if !opts.noheadings {
-        let mut column_names = vec![];
-        for (i, &column) in opts.columns.iter().enumerate() {
-            let formatted = if column.get_float_right() {
-                format!("{:>width$}", column.get_name(), width = col_widths[i])
-            } else {
-                format!("{:<width$}", column.get_name(), width = col_widths[i])
-            };
-            column_names.push(formatted);
-        }
+        let column_names = opts
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, &column)| {
+                format_cell(column.get_name(), column, col_widths[i], i == last_idx)
+            })
+            .collect::<Vec<_>>();
         println!("{}", column_names.join(" "));
     }
 
     for row in table_rows {
-        let mut column_values = vec![];
-        for (i, &column) in opts.columns.iter().enumerate() {
-            let formatted = if column.get_float_right() {
-                format!("{:>width$}", row.get_value(column), width = col_widths[i])
-            } else {
-                format!("{:<width$}", row.get_value(column), width = col_widths[i])
-            };
-            column_values.push(formatted);
-        }
+        let column_values = opts
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, &column)| {
+                format_cell(row.get_value(column), column, col_widths[i], i == last_idx)
+            })
+            .collect::<Vec<_>>();
         println!("{}", column_values.join(" "));
+    }
+}
+
+fn json_value(row: &TableRow, column: Column, bytes: bool) -> serde_json::Value {
+    let raw = row.get_value(column);
+    match column {
+        // util-linux lsmem prints REMOVABLE as false when "no" or empty (not online).
+        Column::Removable => serde_json::Value::Bool(raw == "yes"),
+        _ if raw.is_empty() => serde_json::Value::Null,
+        Column::Node => serde_json::Value::Number(raw.parse().unwrap()),
+        Column::Size if bytes => serde_json::Value::Number(raw.parse().unwrap()),
+        _ => serde_json::Value::String(raw.to_owned()),
     }
 }
 
 fn print_json(lsmem: &Lsmem, opts: &Options) {
     let table_rows = create_table_rows(lsmem, opts);
-    let mut memory_records = Vec::new();
 
-    for row in table_rows {
-        let mut record = serde_json::Map::new();
-        for &column in &opts.columns {
-            record.insert(
-                column.get_name().to_lowercase(),
-                if column == Column::Size && opts.bytes {
-                    serde_json::Value::Number(row.get_value(column).parse().unwrap())
+    // Emit 3-space indentation and "},{" between rows directly to match util-linux lsmem.
+    println!("{{");
+    if table_rows.is_empty() {
+        println!("   \"memory\": []");
+    } else {
+        println!("   \"memory\": [");
+        for (row_idx, row) in table_rows.iter().enumerate() {
+            if row_idx == 0 {
+                println!("      {{");
+            } else {
+                println!("      }},{{");
+            }
+            for (col_idx, &column) in opts.columns.iter().enumerate() {
+                let key = column.get_name().to_ascii_lowercase();
+                let value = json_value(row, column, opts.bytes);
+                let comma = if col_idx + 1 < opts.columns.len() {
+                    ","
                 } else {
-                    serde_json::Value::String(row.get_value(column).to_owned())
-                },
-            );
+                    ""
+                };
+                println!("         \"{key}\": {value}{comma}");
+            }
         }
-        memory_records.push(serde_json::Value::Object(record));
+        println!("      }}");
+        println!("   ]");
     }
-
-    let table_json = serde_json::json!({ "memory": memory_records });
-
-    let mut table_json_string = serde_json::to_string_pretty(&table_json)
-        .unwrap()
-        .replace("  ", "   ") // Ident 3 spaces
-        .replace("},\n      {", "},{"); // Remove newlines between '}, {'
-    table_json_string = table_json_string.replace("\"yes\"", "true");
-    table_json_string = table_json_string.replace("\"no\"", "false");
-    println!("{table_json_string}");
+    println!("}}");
 }
 
 fn print_pairs(lsmem: &Lsmem, opts: &Options) {
@@ -698,17 +743,17 @@ fn print_raw(lsmem: &Lsmem, opts: &Options) {
 
 fn print_summary(lsmem: &Lsmem, opts: &Options) {
     if opts.bytes {
-        println!("{:<23} {:>15}", "Memory block size:", lsmem.block_size);
-        println!("{:<23} {:>15}", "Total online memory:", lsmem.mem_online);
-        println!("{:<23} {:>15}", "Total offline memory:", lsmem.mem_offline);
+        println!("{:<32} {:>15}", "Memory block size:", lsmem.block_size);
+        println!("{:<32} {:>15}", "Total online memory:", lsmem.mem_online);
+        println!("{:<32} {:>15}", "Total offline memory:", lsmem.mem_offline);
     } else {
         let block_size_str = utils::size_to_human_string(lsmem.block_size);
         let mem_online_str = utils::size_to_human_string(lsmem.mem_online);
         let mem_offline_str = utils::size_to_human_string(lsmem.mem_offline);
 
-        println!("{:<23} {:>5}", "Memory block size:", block_size_str);
-        println!("{:<23} {:>5}", "Total online memory:", mem_online_str);
-        println!("{:<23} {:>5}", "Total offline memory:", mem_offline_str);
+        println!("{:<32} {:>5}", "Memory block size:", block_size_str);
+        println!("{:<32} {:>5}", "Total online memory:", mem_online_str);
+        println!("{:<32} {:>5}", "Total offline memory:", mem_offline_str);
     }
 }
 
@@ -734,43 +779,34 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     opts.json = matches.get_flag(options::JSON);
     opts.pairs = matches.get_flag(options::PAIRS);
     opts.raw = matches.get_flag(options::RAW);
-    opts.columns = matches
-        .get_many::<Column>(options::OUTPUT)
-        .unwrap_or_default()
-        .map(|c| c.to_owned())
-        .collect::<Vec<Column>>();
+    let base_columns = if matches.get_flag(options::OUTPUT_ALL) {
+        ALL_COLUMNS
+    } else {
+        DEFAULT_COLUMNS
+    };
+    opts.columns = match matches.get_one::<String>(options::OUTPUT) {
+        Some(output) => match output.strip_prefix('+') {
+            Some(extra) => {
+                let mut columns = base_columns.to_vec();
+                columns.extend(parse_column_list(extra)?);
+                columns
+            }
+            None => parse_column_list(output)?,
+        },
+        None => base_columns.to_vec(),
+    };
 
-    // Only respect --output-all if no column list were provided.
-    // --output takes priority over --output-all.
-    if opts.columns.is_empty() {
-        if matches.get_flag(options::OUTPUT_ALL) {
-            opts.columns = Column::value_variants().to_vec();
-        } else {
-            opts.columns = DEFAULT_COLUMNS.to_vec();
-        }
-    }
+    let split_columns = match matches.get_one::<String>(options::SPLIT) {
+        Some(split) if split.eq_ignore_ascii_case("none") => Vec::new(),
+        Some(split) => parse_column_list(split.strip_prefix('+').unwrap_or(split))?,
+        // Without --split, util-linux lsmem splits on the selected output columns.
+        None => opts.columns.clone(),
+    };
 
-    let mut split_columns = matches
-        .get_many::<String>(options::SPLIT)
-        .unwrap_or_default()
-        .map(|c| c.to_uppercase())
-        .collect::<Vec<String>>();
-
-    // This seems like a bug in util-linux, but effectively, if split_columns is empty,
-    // then DEFAULT it to the value of custom columns. Becase "zones" is not one of the
-    // default columns, that means we just happen to not split on it most of the time.
-    if split_columns.is_empty() {
-        split_columns = opts
-            .columns
-            .iter()
-            .map(|c| c.get_name().to_string())
-            .collect();
-    }
-
-    opts.split_by_node = split_columns.contains(&Column::Node.get_name().to_string());
-    opts.split_by_removable = split_columns.contains(&Column::Removable.get_name().to_string());
-    opts.split_by_state = split_columns.contains(&Column::State.get_name().to_string());
-    opts.split_by_zones = split_columns.contains(&Column::Zones.get_name().to_string());
+    opts.split_by_node = split_columns.contains(&Column::Node);
+    opts.split_by_removable = split_columns.contains(&Column::Removable);
+    opts.split_by_state = split_columns.contains(&Column::State);
+    opts.split_by_zones = split_columns.contains(&Column::Zones);
 
     if opts.json || opts.pairs || opts.raw {
         opts.want_summary = false;
@@ -867,11 +903,8 @@ pub fn uu_app() -> Command {
                 .short('o')
                 .long("output")
                 .help("output columns")
-                .ignore_case(true)
                 .action(ArgAction::Set)
-                .value_name("list")
-                .value_delimiter(',')
-                .value_parser(EnumValueParser::<Column>::new()),
+                .value_name("list"),
         )
         .arg(
             Arg::new(options::OUTPUT_ALL)
@@ -893,16 +926,8 @@ pub fn uu_app() -> Command {
                 .long("split")
                 .help("split ranges by specified columns")
                 .conflicts_with(options::ALL)
-                .ignore_case(true)
                 .action(ArgAction::Set)
-                .value_name("list")
-                .value_delimiter(',')
-                .value_parser(PossibleValuesParser::new(
-                    SPLIT_COLUMNS
-                        .iter()
-                        .map(|col| col.to_possible_value().unwrap())
-                        .collect::<Vec<_>>(),
-                )),
+                .value_name("list"),
         )
         .arg(
             Arg::new(options::SYSROOT)
@@ -927,7 +952,7 @@ pub fn uu_app() -> Command {
         )
         .after_help(format!(
             "Available output columns:\n{}",
-            Column::value_variants()
+            ALL_COLUMNS
                 .iter()
                 .map(|col| format!("{:>11}  {}", col.get_name(), col.get_help()))
                 .collect::<Vec<_>>()
