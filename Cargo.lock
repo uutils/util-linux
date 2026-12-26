@@ -1637,6 +1637,7 @@ dependencies = [
  "uu_rev",
  "uu_setpgid",
  "uu_setsid",
+ "uu_taskset",
  "uu_uuidgen",
  "uucore",
  "uuid",
@@ -1851,6 +1852,17 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "libc",
+ "uucore",
+]
+
+[[package]]
+name = "uu_taskset"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "nix 0.32.0",
+ "tempfile",
+ "thiserror",
  "uucore",
 ]
 
