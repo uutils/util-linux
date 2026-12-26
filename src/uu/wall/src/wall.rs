@@ -35,17 +35,19 @@ use std::string::FromUtf8Error;
 #[cfg(all(unix, not(target_os = "openbsd")))]
 use thiserror::Error;
 
-use uucore::error::UResult;
 #[cfg(all(unix, not(target_os = "openbsd")))]
 use uucore::error::{UError, USimpleError};
 #[cfg(all(unix, not(target_os = "openbsd")))]
 use uucore::utmpx::Utmpx;
+use uucore::{error::UResult, format_usage};
 
 const STRING: &str = "string";
 #[cfg(target_os = "linux")]
 const OPT_NOBANNER: &str = "nobanner";
 #[cfg(target_os = "linux")]
 const OPT_TIMEOUT: &str = "timeout";
+const ABOUT: &str = "Write a message to all users.";
+const USAGE: &str = "{} [options] ... [MESSAGE | FILE]";
 
 #[cfg(all(unix, not(target_os = "openbsd")))]
 #[derive(Error, Debug)]
@@ -110,9 +112,9 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 pub fn uu_app() -> Command {
     let cmd = Command::new(uucore::util_name())
         .version(uucore::crate_version!())
-        .about(uucore::help_about!("wall.md"))
+        .about(ABOUT)
         .infer_long_args(true)
-        .override_usage(uucore::format_usage(uucore::help_usage!("wall.md")))
+        .override_usage(format_usage(USAGE))
         .arg(
             Arg::new(STRING)
                 .action(ArgAction::Append)

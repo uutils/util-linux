@@ -1640,7 +1640,6 @@ dependencies = [
  "uu_uuidgen",
  "uu_wall",
  "uucore",
- "uuhelp_parser",
  "uuid",
  "uutests",
  "xattr",
@@ -1878,7 +1877,7 @@ dependencies = [
  "libc",
  "nix 0.32.0",
  "thiserror",
- "uucore 0.2.2",
+ "uucore",
 ]
 
 [[package]]
