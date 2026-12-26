@@ -1622,6 +1622,7 @@ dependencies = [
  "uu_dmesg",
  "uu_fsfreeze",
  "uu_hexdump",
+ "uu_ionice",
  "uu_last",
  "uu_lscpu",
  "uu_lsipc",
@@ -1709,6 +1710,16 @@ name = "uu_hexdump"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "uucore",
+]
+
+[[package]]
+name = "uu_ionice"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "libc",
+ "thiserror",
  "uucore",
 ]
 
