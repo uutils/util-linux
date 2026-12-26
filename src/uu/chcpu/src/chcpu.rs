@@ -113,6 +113,7 @@ pub fn uu_app() -> Command {
                 .value_name(options::CPU_LIST)
                 .value_parser(CpuList::from_str)
                 .action(ArgAction::Set)
+                .overrides_with(options::ENABLE)
                 .help("enable CPUs"),
         )
         .arg(
@@ -122,6 +123,7 @@ pub fn uu_app() -> Command {
                 .value_name(options::CPU_LIST)
                 .value_parser(CpuList::from_str)
                 .action(ArgAction::Set)
+                .overrides_with(options::DISABLE)
                 .help("disable CPUs"),
         )
         .arg(
@@ -131,6 +133,7 @@ pub fn uu_app() -> Command {
                 .value_name(options::CPU_LIST)
                 .value_parser(CpuList::from_str)
                 .action(ArgAction::Set)
+                .overrides_with(options::CONFIGURE)
                 .help("configure CPUs"),
         )
         .arg(
@@ -140,6 +143,7 @@ pub fn uu_app() -> Command {
                 .value_name(options::CPU_LIST)
                 .value_parser(CpuList::from_str)
                 .action(ArgAction::Set)
+                .overrides_with(options::DECONFIGURE)
                 .help("deconfigure CPUs"),
         )
         .arg(
@@ -149,6 +153,7 @@ pub fn uu_app() -> Command {
                 .value_name(options::MODE)
                 .value_parser(EnumValueParser::<DispatchMode>::new())
                 .action(ArgAction::Set)
+                .overrides_with(options::DISPATCH)
                 .help("set dispatching mode"),
         )
         .arg(
@@ -156,6 +161,7 @@ pub fn uu_app() -> Command {
                 .short('r')
                 .long(options::RESCAN)
                 .action(ArgAction::SetTrue)
+                .overrides_with(options::RESCAN)
                 .help("trigger rescan of CPUs"),
         )
         .group(
@@ -217,18 +223,24 @@ impl CpuList {
 
         let mut success_occurred = false;
         let mut failure_occurred = false;
+        let mut skipped = false;
 
         for cpu_index in self.0.iter().flat_map(RangeInclusive::to_owned) {
             match f(cpu_index) {
                 Ok(()) => success_occurred = true,
                 Err(err) => {
+                    // a CPU that cannot be changed at all is not a hard failure
+                    skipped |= matches!(
+                        err,
+                        ChCpuError::CpuNotHotPluggable(_) | ChCpuError::CpuNotConfigurable(_)
+                    );
                     uucore::show!(err);
                     failure_occurred = true;
                 }
             }
         }
 
-        if success_occurred && failure_occurred {
+        if failure_occurred && (success_occurred || skipped) {
             uucore::error::set_exit_code(64); // Partial success.
         }
     }

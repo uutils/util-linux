@@ -125,4 +125,46 @@ mod linux {
             .stdout_is(format!("CPU {cpu} is already enabled\n"))
             .stderr_is(format!("chcpu: CPU {ABSENT_CPU} does not exist\n"));
     }
+
+    // x86 CPUs cannot be configured: the failure is reported, and the exit
+    // status is 64 even though no CPU could be changed
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn test_not_configurable_exit_status() {
+        new_ucmd!()
+            .args(&["--configure", "0"])
+            .fails()
+            .code_is(64)
+            .stderr_contains("CPU 0 is not configurable");
+    }
+
+    // a repeated option is accepted, the last one is used
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn test_repeated_option_last_wins() {
+        new_ucmd!()
+            .args(&["--configure", "1", "--configure", "0"])
+            .fails()
+            .code_is(64)
+            .stderr_is("chcpu: CPU 0 is not configurable\n");
+    }
+
+    // x86_64 has no sysfs `rescan` or `dispatching` file (s390 only), whatever the
+    // privileges, so both repeated options are accepted and then fail the same way
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn test_repeated_rescan_and_dispatch_are_accepted() {
+        new_ucmd!()
+            .args(&["-r", "-r"])
+            .fails()
+            .code_is(1)
+            .stderr_is("chcpu: This system does not support rescanning of CPUs\n");
+        new_ucmd!()
+            .args(&["-p", "horizontal", "-p", "vertical"])
+            .fails()
+            .code_is(1)
+            .stderr_is(
+                "chcpu: This system does not support setting the dispatching mode of CPUs\n",
+            );
+    }
 }
