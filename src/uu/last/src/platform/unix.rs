@@ -7,7 +7,7 @@ use crate::options;
 use crate::uu_app;
 
 use uucore::error::UIoError;
-use uucore::error::UResult;
+use uucore::error::{strip_errno, UResult};
 
 use uucore::error::USimpleError;
 use uucore::utmpx::time::{OffsetDateTime, UtcOffset};
@@ -71,7 +71,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
             Ok(format.to_string())
         } else {
             Err(USimpleError::new(
-                0,
+                1,
                 format!("unknown time format: {format}"),
             ))
         }
@@ -84,6 +84,14 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     } else {
         WTMP_PATH.to_string()
     };
+
+    // Name the file when it cannot be opened, like util-linux.
+    if let Err(e) = fs::File::open(&file) {
+        return Err(USimpleError::new(
+            1,
+            format!("cannot open {file}: {}", strip_errno(&e)),
+        ));
+    }
 
     let user: Option<Vec<String>> =
         if let Some(users) = matches.get_many::<String>(options::USER_TTY) {
