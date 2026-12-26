@@ -15,6 +15,11 @@ fn init() {
         std::env::set_var("UUTESTS_BINARY_PATH", TESTS_BINARY);
     }
 }
+
+#[cfg(feature = "lsblk")]
+#[path = "by-util/test_lsblk.rs"]
+mod test_lsblk;
+
 #[cfg(feature = "lscpu")]
 #[path = "by-util/test_lscpu.rs"]
 mod test_lscpu;
