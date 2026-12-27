@@ -1,0 +1,19 @@
+[package]
+name = "uu_copyfilerange"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+path = "src/copyfilerange.rs"
+
+[[bin]]
+name = "copyfilerange"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+uucore = { workspace = true, features = ["parser"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs", "zerocopy"] }
+thiserror = { workspace = true }
