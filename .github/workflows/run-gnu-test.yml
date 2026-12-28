@@ -49,8 +49,46 @@ jobs:
           make libsmartcols/src/filter-parser.c libsmartcols/src/filter-scanner.c
           make -j$(nproc) check-programs
       - name: Run GNU tests
+        shell: bash
         env:
           GNU_PROJECT_DIR: ${{ github.workspace }}/gnu-util-linux
         run: |
           cd uutils-util-linux
-          ./scripts/run-tests.sh
+          ./scripts/run-tests.sh --parsable 2>&1 | tee ../gnu-test.log
+      # The results are published even when the run reports new failures, for
+      # https://github.com/uutils/util-linux-tracking.
+      - name: Extract the results into JSON
+        if: ${{ !cancelled() && hashFiles('gnu-test.log') != '' }}
+        shell: bash
+        run: |
+          python3 uutils-util-linux/scripts/gnu-json-result.py gnu-test.log > gnu-full-result.json
+          eval "$(python3 uutils-util-linux/scripts/gnu-json-result.py --counts gnu-test.log)"
+          echo "GNU tests summary = TOTAL: $TOTAL / PASS: $PASS / FAIL: $FAIL / ERROR: $ERROR / SKIP: $SKIP"
+          jq -n \
+            --arg date "$(date --rfc-email)" \
+            --arg sha "$GITHUB_SHA" \
+            --arg total "$TOTAL" \
+            --arg pass "$PASS" \
+            --arg skip "$SKIP" \
+            --arg fail "$FAIL" \
+            --arg error "$ERROR" \
+            '{($date): { sha: $sha, total: $total, pass: $pass, skip: $skip, fail: $fail, error: $error }}' > gnu-result.json
+          cat gnu-result.json
+      - name: Upload the full results
+        if: ${{ !cancelled() && hashFiles('gnu-full-result.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: gnu-full-result
+          path: gnu-full-result.json
+      - name: Upload the summary
+        if: ${{ !cancelled() && hashFiles('gnu-result.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-summary
+          path: gnu-result.json
+      - name: Upload the test log
+        if: ${{ !cancelled() && hashFiles('gnu-test.log') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-log
+          path: gnu-test.log
