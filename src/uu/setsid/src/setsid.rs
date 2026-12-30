@@ -110,7 +110,7 @@ mod unix {
                     (Some(code), _) => code,
                     (None, Some(signal)) => {
                         uucore::show_error!("child {} did not exit normally", child.id());
-                        128 + signal
+                        signal
                     }
                     (None, None) => {
                         return Err(uucore::error::USimpleError::new(

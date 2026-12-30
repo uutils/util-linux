@@ -121,12 +121,12 @@ mod unix {
 
     #[test]
     fn fork_wait_returns_signal_exit_code() {
-        // A child killed by a signal must not make setsid panic. Use the
-        // shell's exit status convention: 128 + signal number.
+        // A child killed by a signal must not make setsid panic. setsid exits
+        // with the signal number.
         let res = new_ucmd!()
             .args(&["-f", "-w", "/bin/sh", "-c", "kill -TERM $$"])
             .fails();
-        res.code_is(128 + libc::SIGTERM);
+        res.code_is(libc::SIGTERM);
         let stderr = res.stderr_str();
 
         assert!(
