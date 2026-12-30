@@ -7,12 +7,14 @@ use clap::{crate_version, value_parser, Arg, ArgAction, Command};
 use linux_raw_sys::ioctl::*;
 #[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 #[cfg(target_os = "linux")]
 use uucore::{error::USimpleError, show_error};
 
-const ABOUT: &str = help_about!("blockdev.md");
-const USAGE: &str = help_usage!("blockdev.md");
+const ABOUT: &str = "Get or set various block device attributes.";
+const USAGE: &str = "\
+{} <COMMAND...> <DEVICE...>
+{} --report <DEVICE...>";
 
 #[derive(Copy, Clone, Debug)]
 enum IoctlArgType {

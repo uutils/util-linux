@@ -8,7 +8,7 @@ use regex::RegexBuilder;
 use serde::Serialize;
 use std::{cmp, collections::HashMap, fs, path::PathBuf};
 use sysfs::CacheSize;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 mod options {
     pub const BYTES: &str = "bytes";
@@ -19,8 +19,8 @@ mod options {
 
 mod sysfs;
 
-const ABOUT: &str = help_about!("lscpu.md");
-const USAGE: &str = help_usage!("lscpu.md");
+const ABOUT: &str = "display information about the CPU architecture";
+const USAGE: &str = "{} [OPTION]...";
 
 #[derive(Serialize)]
 struct CpuInfos {
@@ -131,19 +131,24 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 model_name_info.add_child(CpuInfo::new("Model", &model));
             }
 
-            let socket_count = &cpu_topology.socket_count();
-            let core_count = &cpu_topology.core_count();
+            // An empty online CPU list leaves no topology to derive counts
+            // from. Skip these fields instead of dividing by zero and
+            // panicking on incomplete sysfs data.
+            if !cpu_topology.cpus.is_empty() {
+                let socket_count = cpu_topology.socket_count();
+                let core_count = cpu_topology.core_count();
 
-            model_name_info.add_child(CpuInfo::new(
-                "Thread(s) per core",
-                &(cpu_topology.cpus.len() / core_count).to_string(),
-            ));
+                model_name_info.add_child(CpuInfo::new(
+                    "Thread(s) per core",
+                    &(cpu_topology.cpus.len() / core_count).to_string(),
+                ));
 
-            model_name_info.add_child(CpuInfo::new(
-                "Core(s) per socket",
-                &(core_count / socket_count).to_string(),
-            ));
-            model_name_info.add_child(CpuInfo::new("Socket(s)", &socket_count.to_string()));
+                model_name_info.add_child(CpuInfo::new(
+                    "Core(s) per socket",
+                    &(core_count / socket_count).to_string(),
+                ));
+                model_name_info.add_child(CpuInfo::new("Socket(s)", &socket_count.to_string()));
+            }
 
             if let Some(freq_boost_enabled) = sysfs::read_freq_boost_state(sysroot) {
                 let s = if freq_boost_enabled {
