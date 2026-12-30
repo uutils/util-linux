@@ -277,7 +277,29 @@ fn test_kernel_and_userspace() {
         .stdout_is("mail crit\ndaemon err back\\slash\nuser warn\n");
     mixed(&["-k", "-u", "-t"])
         .no_stderr()
-        .stdout_contains("kernel info");
+        .stdout_is("kernel\ttab\nmail crit\ndaemon err back\\slash\nuser warn\nkernel info\n");
+}
+
+#[test]
+fn test_reserved_and_local_facilities() {
+    let dmesg = |args: &[&str]| {
+        new_ucmd!()
+            .args(&["-K", "kmsg.input.4", "-t"])
+            .args(args)
+            .succeeds()
+    };
+    dmesg(&["-u"])
+        .no_stderr()
+        .stdout_is("res0 err\nlocal0 err\nlocal7 debug\n");
+    for facility in ["12", "res0"] {
+        dmesg(&["-f", facility]).no_stderr().stdout_is("res0 err\n");
+    }
+    for facility in ["16", "local0"] {
+        dmesg(&["-f", facility])
+            .no_stderr()
+            .stdout_is("local0 err\n");
+    }
+    dmesg(&["-f", "23"]).no_stderr().stdout_is("local7 debug\n");
 }
 
 #[test]
@@ -322,10 +344,10 @@ fn test_numeric_levels_and_facilities() {
         .code_is(1)
         .stderr_only("dmesg: unknown level '8'\n");
     new_ucmd!()
-        .args(&["-f", "12"])
+        .args(&["-f", "24"])
         .fails()
         .code_is(1)
-        .stderr_only("dmesg: unknown facility '12'\n");
+        .stderr_only("dmesg: unknown facility '24'\n");
 }
 
 #[test]
@@ -368,8 +390,17 @@ fn test_delta_stays_zero_while_timestamps_are_zero() {
 
 #[test]
 fn test_repeated_flags_and_signed_numbers() {
-    mixed(&["-x", "-x", "-k", "-k", "-d", "-d"]).code_is(0);
-    mixed(&["-r", "-r", "-u", "-u"]).code_is(0);
+    mixed(&["-x", "-x", "-k", "-k", "-d", "-d"])
+        .no_stderr()
+        .stdout_is(
+            "kern  :notice: [    0.000000 <    0.000000>] kernel\ttab\n\
+             kern  :info  : [    3.000000 <    0.000000>] kernel info\n",
+        );
+    mixed(&["-r", "-r", "-u", "-u"]).no_stderr().stdout_is(
+        "<18>[    1.500000] mail crit\n\
+         <27>[    2.000000] daemon err back\\slash\n\
+         <12>[    2.500000] user warn\n",
+    );
     new_ucmd!()
         .args(&["-f", "+3"])
         .fails()

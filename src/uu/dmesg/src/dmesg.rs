@@ -87,35 +87,36 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         let mut facility_filters = HashSet::new();
         for list in list_args {
             for arg in list.split(',') {
-                let facility = match arg {
-                    _ if parse_index(arg).is_some_and(|n| n < 12) => {
-                        Facility::from(parse_index(arg).unwrap_or_default() << 3)
+                let facility = if let Some(n) = parse_index(arg).filter(|&n| n < FACILITY_COUNT) {
+                    Facility::from(n << 3)
+                } else {
+                    match arg {
+                        "kern" => Facility::Kern,
+                        "user" => Facility::User,
+                        "mail" => Facility::Mail,
+                        "daemon" => Facility::Daemon,
+                        "auth" => Facility::Auth,
+                        "syslog" => Facility::Syslog,
+                        "lpr" => Facility::Lpr,
+                        "news" => Facility::News,
+                        "uucp" => Facility::Uucp,
+                        "cron" => Facility::Cron,
+                        "authpriv" => Facility::Authpriv,
+                        "ftp" => Facility::Ftp,
+                        "res0" => Facility::Res0,
+                        "res1" => Facility::Res1,
+                        "res2" => Facility::Res2,
+                        "res3" => Facility::Res3,
+                        "local0" => Facility::Local0,
+                        "local1" => Facility::Local1,
+                        "local2" => Facility::Local2,
+                        "local3" => Facility::Local3,
+                        "local4" => Facility::Local4,
+                        "local5" => Facility::Local5,
+                        "local6" => Facility::Local6,
+                        "local7" => Facility::Local7,
+                        _ => return Err(USimpleError::new(1, format!("unknown facility '{arg}'"))),
                     }
-                    "kern" => Facility::Kern,
-                    "user" => Facility::User,
-                    "mail" => Facility::Mail,
-                    "daemon" => Facility::Daemon,
-                    "auth" => Facility::Auth,
-                    "syslog" => Facility::Syslog,
-                    "lpr" => Facility::Lpr,
-                    "news" => Facility::News,
-                    "uucp" => Facility::Uucp,
-                    "cron" => Facility::Cron,
-                    "authpriv" => Facility::Authpriv,
-                    "ftp" => Facility::Ftp,
-                    "res0" => Facility::Res0,
-                    "res1" => Facility::Res1,
-                    "res2" => Facility::Res2,
-                    "res3" => Facility::Res3,
-                    "local0" => Facility::Local0,
-                    "local1" => Facility::Local1,
-                    "local2" => Facility::Local2,
-                    "local3" => Facility::Local3,
-                    "local4" => Facility::Local4,
-                    "local5" => Facility::Local5,
-                    "local6" => Facility::Local6,
-                    "local7" => Facility::Local7,
-                    _ => return Err(USimpleError::new(1, format!("unknown facility '{arg}'"))),
                 };
                 facility_filters.insert(facility);
             }
@@ -130,7 +131,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     }
     if matches.get_flag(options::USERSPACE) {
         let filters = dmesg.facility_filters.get_or_insert_with(HashSet::new);
-        for facility in (1..12u32).map(|n| Facility::from(n << 3)) {
+        for facility in (1..FACILITY_COUNT).map(|n| Facility::from(n << 3)) {
             filters.insert(facility);
         }
     }
@@ -138,19 +139,20 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         let mut level_filters = HashSet::new();
         for list in list_args {
             for arg in list.split(',') {
-                let level = match arg {
-                    _ if parse_index(arg).is_some_and(|n| n < 8) => {
-                        Level::from(parse_index(arg).unwrap_or_default())
+                let level = if let Some(n) = parse_index(arg).filter(|&n| n < 8) {
+                    Level::from(n)
+                } else {
+                    match arg {
+                        "emerg" => Level::Emerg,
+                        "alert" => Level::Alert,
+                        "crit" => Level::Crit,
+                        "err" => Level::Err,
+                        "warn" => Level::Warn,
+                        "notice" => Level::Notice,
+                        "info" => Level::Info,
+                        "debug" => Level::Debug,
+                        _ => return Err(USimpleError::new(1, format!("unknown level '{arg}'"))),
                     }
-                    "emerg" => Level::Emerg,
-                    "alert" => Level::Alert,
-                    "crit" => Level::Crit,
-                    "err" => Level::Err,
-                    "warn" => Level::Warn,
-                    "notice" => Level::Notice,
-                    "info" => Level::Info,
-                    "debug" => Level::Debug,
-                    _ => return Err(USimpleError::new(1, format!("unknown level '{arg}'"))),
                 };
                 level_filters.insert(level);
             }
@@ -176,6 +178,9 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     dmesg.print()?;
     Ok(())
 }
+
+/// Number of syslog facilities, from `kern` (0) to `local7` (23).
+const FACILITY_COUNT: u32 = 24;
 
 /// Parse a plain decimal number (no sign) used as facility or level.
 fn parse_index(arg: &str) -> Option<u32> {
@@ -602,8 +607,8 @@ impl RecordIterator {
 }
 
 /// The kernel escapes unprintable bytes and backslashes in `/dev/kmsg` as `\xNN`.
-/// Turn them back into the bytes they stand for, except for control characters
-/// other than TAB, which stay escaped so they cannot reach the terminal.
+/// Turn them back into the bytes they stand for; `escape_unprintable` then escapes
+/// control characters again, so they cannot reach the terminal.
 fn unescape_message(msg: &str) -> String {
     let bytes = msg.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -612,11 +617,9 @@ fn unescape_message(msg: &str) -> String {
         if bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'x') && i + 4 <= bytes.len() {
             let hex = std::str::from_utf8(&bytes[i + 2..i + 4]).ok();
             if let Some(byte) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                if byte == b'\t' || (byte >= 0x20 && byte != 0x7f) {
-                    out.push(byte);
-                    i += 4;
-                    continue;
-                }
+                out.push(byte);
+                i += 4;
+                continue;
             }
         }
         out.push(bytes[i]);
