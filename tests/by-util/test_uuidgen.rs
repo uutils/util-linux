@@ -66,7 +66,7 @@ fn test_hex_name() {
 
 #[test]
 fn test_operands_are_ignored() {
-    new_ucmd!().arg("operand").succeeds();
+    assert_ver_eq(new_ucmd!().arg("operand"), uuid::Version::Random);
 }
 
 #[test]
@@ -103,11 +103,13 @@ fn test_check_order_and_messages() {
         .stderr_contains("not a valid hex string");
     new_ucmd!()
         .args(&["-xx", "-m", "-n", "@dns", "-N", "6161"])
-        .succeeds();
+        .succeeds()
+        .stdout_only("101ce388-a2b6-35d0-9456-2669c6860d57\n");
     // the last -N is used, even when it looks like an option
     new_ucmd!()
         .args(&["-n", "@dns", "-N", "a", "-N", "-m", "-m"])
-        .succeeds();
+        .succeeds()
+        .stdout_only("dbfef6f3-3181-3878-a752-ffa04aadaf06\n");
 }
 
 #[test]
@@ -169,6 +171,16 @@ fn test_uuid_namespace() {
             .code_is(1)
             .stderr_contains(format!("invalid uuid for namespace: '{namespace}'"));
     }
+}
+
+#[test]
+fn test_unknown_namespace_alias() {
+    new_ucmd!()
+        .args(&["-m", "-n", "@foo", "-N", "a"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .usage_error("unknown namespace alias: '@foo'");
 }
 
 #[test]

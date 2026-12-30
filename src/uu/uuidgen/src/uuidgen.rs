@@ -18,14 +18,40 @@ use clap::{crate_version, Arg, ArgAction, Command};
 
 #[cfg(all(target_family = "unix", not(target_os = "redox")))]
 use nix::ifaddrs::getifaddrs;
+use thiserror::Error;
 use uucore::{
-    error::{UResult, USimpleError},
+    error::{UError, UResult},
     format_usage, help_about, help_usage,
 };
 use uuid::Uuid;
 
 const ABOUT: &str = help_about!("uuidgen.md");
 const USAGE: &str = help_usage!("uuidgen.md");
+
+#[derive(Debug, Error)]
+enum UuidgenError {
+    #[error("--name requires --namespace argument")]
+    NameWithoutNamespace,
+    #[error("--namespace requires --name argument")]
+    NamespaceWithoutName,
+    #[error("--namespace requires --md5 or --sha1")]
+    NamespaceWithoutHash,
+    #[error("--md5 or --sha1 requires --namespace argument")]
+    HashWithoutNamespace,
+    #[error("not a valid hex string")]
+    InvalidHex,
+    #[error("unknown namespace alias: '{0}'")]
+    UnknownAlias(String),
+    #[error("invalid uuid for namespace: '{0}'")]
+    InvalidNamespace(String),
+}
+
+impl UError for UuidgenError {
+    // like the reference, every one of these errors points to --help
+    fn usage(&self) -> bool {
+        true
+    }
+}
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
@@ -34,33 +60,21 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let md5 = args.get_flag(options::MD5);
     let sha1 = args.get_flag(options::SHA1);
 
-    let invalid = |message: String| {
-        USimpleError::new(
-            1,
-            format!(
-                "{message}\nTry '{} --help' for more information.",
-                uucore::util_name()
-            ),
-        )
-    };
-
     let namespace = args.get_one::<String>(options::NAMESPACE);
     let name: Option<&String> = args.get_one(options::NAME);
 
     // the same checks, in the same order, as the reference
     if name.is_some() && namespace.is_none() {
-        return Err(invalid("--name requires --namespace argument".into()));
+        return Err(UuidgenError::NameWithoutNamespace.into());
     }
     if namespace.is_some() && name.is_none() {
-        return Err(invalid("--namespace requires --name argument".into()));
+        return Err(UuidgenError::NamespaceWithoutName.into());
     }
     if namespace.is_some() && !(md5 || sha1) {
-        return Err(invalid("--namespace requires --md5 or --sha1".into()));
+        return Err(UuidgenError::NamespaceWithoutHash.into());
     }
     if (md5 || sha1) && namespace.is_none() {
-        return Err(invalid(
-            "--md5 or --sha1 requires --namespace argument".into(),
-        ));
+        return Err(UuidgenError::HashWithoutNamespace.into());
     }
 
     if args.get_flag(options::TIME) {
@@ -75,13 +89,12 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         let name = name.expect("name to be set");
         // the hex name is decoded before the namespace is parsed
         let name = if args.get_flag(options::HEX) {
-            decode_hex(name).ok_or_else(|| invalid("not a valid hex string".into()))?
+            decode_hex(name).ok_or(UuidgenError::InvalidHex)?
         } else {
             name.as_bytes().to_vec()
         };
 
-        let namespace =
-            namespace_from_str(namespace.expect("namespace to be set")).map_err(&invalid)?;
+        let namespace = namespace_from_str(namespace.expect("namespace to be set"))?;
         println!("{:?}", f(&namespace, &name));
     } else {
         // Random is the default
@@ -93,17 +106,12 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
 /// The name given with --hex: pairs of hexadecimal digits, nothing else.
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.is_ascii() {
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    text.as_bytes()
-        .chunks(2)
-        .map(|pair| {
-            let digits = std::str::from_utf8(pair).ok()?;
-            u8::from_str_radix(digits, 16)
-                .ok()
-                .filter(|_| pair.iter().all(u8::is_ascii_hexdigit))
-        })
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
         .collect()
 }
 
@@ -182,17 +190,17 @@ pub fn uu_app() -> Command {
         )
 }
 
-fn namespace_from_str(s: &str) -> Result<Uuid, String> {
+fn namespace_from_str(s: &str) -> Result<Uuid, UuidgenError> {
     match s {
         "@dns" => Ok(Uuid::NAMESPACE_DNS),
         "@url" => Ok(Uuid::NAMESPACE_URL),
         "@oid" => Ok(Uuid::NAMESPACE_OID),
         "@x500" => Ok(Uuid::NAMESPACE_X500),
-        _ if s.starts_with('@') => Err(format!("unknown namespace alias: '{s}'")),
+        _ if s.starts_with('@') => Err(UuidgenError::UnknownAlias(s.to_string())),
         // only the 36-character hyphenated form, like libuuid's uuid_parse()
         _ => match Uuid::try_parse(s) {
             Ok(uuid) if s.len() == 36 => Ok(uuid),
-            _ => Err(format!("invalid uuid for namespace: '{s}'")),
+            _ => Err(UuidgenError::InvalidNamespace(s.to_string())),
         },
     }
 }
