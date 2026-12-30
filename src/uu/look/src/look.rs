@@ -4,6 +4,7 @@
 // file that was distributed with this source code.
 
 use clap::{crate_version, Arg, ArgAction, Command};
+use std::cmp::Ordering;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
@@ -23,13 +24,6 @@ mod options {
     pub const IGNORE_CASE: &str = "ignore-case";
     pub const TERMINATE: &str = "terminate";
     pub const ARGS: &str = "args";
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Cmp {
-    Less,
-    Equal,
-    Greater,
 }
 
 /// How lines are compared with the search string.
@@ -130,9 +124,6 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         .take(metadata.len())
         .read_to_end(&mut data)
         .map_err(|e| fail(&strip_errno(&e)))?;
-    if data.is_empty() {
-        return Err(fail("Invalid argument"));
-    }
 
     match look(&search, &data, rules) {
         Some(start) => {
@@ -161,37 +152,24 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 /// Compare the search string with the line starting at `p`.
 ///
 /// `Less` means the string sorts before the line.
-fn compare(search: &[u8], data: &[u8], mut p: usize, rules: Rules) -> Cmp {
-    let back = data.len();
+fn compare(search: &[u8], data: &[u8], mut p: usize, rules: Rules) -> Ordering {
     let mut i = 0;
-    while i < search.len() && p < back && data[p] != b'\n' {
-        let mut byte = rules.fold(data[p]);
-        if rules.alnum_only {
-            while p < back && data[p] != b'\n' && !rules.counts(byte) {
-                p += 1;
-                if p >= back {
-                    break;
-                }
-                byte = rules.fold(data[p]);
-            }
-            if p >= back || data[p] == b'\n' {
-                break;
-            }
+    while i < search.len() && p < data.len() && data[p] != b'\n' {
+        if !rules.counts(data[p]) {
+            p += 1;
+            continue;
         }
-        if search[i] != byte {
-            return if search[i] < byte {
-                Cmp::Less
-            } else {
-                Cmp::Greater
-            };
+        let order = search[i].cmp(&rules.fold(data[p]));
+        if order.is_ne() {
+            return order;
         }
         i += 1;
         p += 1;
     }
     if i < search.len() {
-        Cmp::Greater
+        Ordering::Greater
     } else {
-        Cmp::Equal
+        Ordering::Equal
     }
 }
 
@@ -211,7 +189,7 @@ fn look(search: &[u8], data: &[u8], rules: Rules) -> Option<usize> {
     let mut back = data.len();
     let mut p = skip_past_newline(data, front + (back - front) / 2, back);
     while p < back && back > front {
-        if compare(search, data, p, rules) == Cmp::Greater {
+        if compare(search, data, p, rules).is_gt() {
             front = p;
         } else {
             back = p;
@@ -222,9 +200,9 @@ fn look(search: &[u8], data: &[u8], rules: Rules) -> Option<usize> {
     let back = data.len();
     while front < back {
         match compare(search, data, front, rules) {
-            Cmp::Equal => return Some(front),
-            Cmp::Less => return None,
-            Cmp::Greater => front = skip_past_newline(data, front, back),
+            Ordering::Equal => return Some(front),
+            Ordering::Less => return None,
+            Ordering::Greater => front = skip_past_newline(data, front, back),
         }
     }
     None
@@ -237,7 +215,7 @@ fn print_from(
     rules: Rules,
     out: &mut impl Write,
 ) -> io::Result<()> {
-    while front < data.len() && compare(search, data, front, rules) == Cmp::Equal {
+    while front < data.len() && compare(search, data, front, rules).is_eq() {
         let end = skip_past_newline(data, front, data.len());
         out.write_all(&data[front..end])?;
         front = end;
