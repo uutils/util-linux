@@ -10,10 +10,10 @@ use std::fs::File;
 use std::io::Read;
 use std::io::{self, Write};
 use uucore::error::{set_exit_code, strip_errno, UResult, USimpleError};
-use uucore::{format_usage, help_about, help_usage};
+use uucore::format_usage;
 
-const ABOUT: &str = help_about!("look.md");
-const USAGE: &str = help_usage!("look.md");
+const ABOUT: &str = "Display lines beginning with a specified string.";
+const USAGE: &str = "{} [options] <string> [<file>...]";
 
 const DEFAULT_DICTIONARY: &str = "/usr/share/dict/words";
 const ALTERNATIVE_DICTIONARY: &str = "/usr/share/dict/web2";

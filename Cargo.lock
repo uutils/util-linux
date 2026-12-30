@@ -1729,7 +1729,7 @@ name = "uu_look"
 version = "0.0.1"
 dependencies = [
  "clap",
- "uucore 0.2.2",
+ "uucore",
 ]
 
 [[package]]
