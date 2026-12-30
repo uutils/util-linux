@@ -82,41 +82,28 @@ mod unix {
     }
 
     #[test]
-    fn non_fork_returns_exec_error_exit_code() {
-        // Any exec failure other than ENOENT must be reported as 126, like
-        // util-linux' errexec(). Use a regular file as a path component to
-        // trigger ENOTDIR without relying on system paths.
+    fn returns_exec_error_exit_code() {
+        // Any exec failure other than ENOENT is reported as 126. Use a regular
+        // file as a path component to trigger ENOTDIR without relying on
+        // system paths.
         let temp_dir = tempfile::tempdir().unwrap();
         let file = temp_dir.path().join("not-a-directory");
         fs::write(&file, b"").unwrap();
         let path = file.join("child");
+        let stderr = format!(
+            "setsid: failed to execute {}: Not a directory\n",
+            path.display()
+        );
 
-        new_ucmd!()
-            .arg(path.as_os_str())
-            .fails()
-            .code_is(126)
-            .stderr_is(format!(
-                "setsid: failed to execute {}: Not a directory\n",
-                path.display()
-            ));
-    }
-
-    #[test]
-    fn fork_wait_returns_exec_error_exit_code() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let file = temp_dir.path().join("not-a-directory");
-        fs::write(&file, b"").unwrap();
-        let path = file.join("child");
-
-        new_ucmd!()
-            .args(&["-f", "-w"])
-            .arg(path.as_os_str())
-            .fails()
-            .code_is(126)
-            .stderr_is(format!(
-                "setsid: failed to execute {}: Not a directory\n",
-                path.display()
-            ));
+        let cases: [&[&str]; 2] = [&[], &["-f", "-w"]];
+        for args in cases {
+            new_ucmd!()
+                .args(args)
+                .arg(path.as_os_str())
+                .fails()
+                .code_is(126)
+                .stderr_is(&stderr);
+        }
     }
 
     #[test]

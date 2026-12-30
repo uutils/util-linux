@@ -35,8 +35,8 @@ mod unix {
         );
 
         if set_error {
-            // Match util-linux' errexec(): a missing program is reported as
-            // 127, every other exec failure as 126.
+            // A missing program is reported as 127, every other exec failure
+            // as 126.
             uucore::error::set_exit_code(if kind == io::ErrorKind::NotFound {
                 127
             } else {
@@ -238,6 +238,7 @@ pub fn uu_app() -> Command {
 mod tests {
     use super::unix::{prepare_child, PrepareError};
     use std::env;
+    use std::os::unix::process::CommandExt;
     use std::process::{self, Command};
 
     const CHILD_ENV: &str = "UU_SETSID_TEST_SETSID_FAILURE";
@@ -249,14 +250,9 @@ mod tests {
     #[test]
     fn prepare_child_reports_setsid_failure() {
         if env::var_os(CHILD_ENV).is_some() {
-            // Spawned by the parent branch below, so it is safe to change our
-            // own process group. Making ourselves a group leader forces
-            // setsid(2) to fail.
-            unsafe { libc::setpgid(0, 0) };
-            if unsafe { libc::getpgrp() } != process::id() as i32 {
-                process::exit(2);
-            }
-
+            // Spawned with process_group(0) by the parent branch below, so we
+            // are already a process group leader. This forces setsid(2) to
+            // fail.
             match prepare_child(false) {
                 Ok(()) => process::exit(3),
                 Err(PrepareError::Setsid(error)) if error.raw_os_error() == Some(libc::EPERM) => {
@@ -269,6 +265,7 @@ mod tests {
         // Run the child scenario in a fresh process: the test harness is
         // multithreaded and forking it here would not be safe.
         let status = Command::new(env::current_exe().unwrap())
+            .process_group(0)
             .args(["--exact", TEST_NAME, "--nocapture"])
             .env(CHILD_ENV, "1")
             .status()
