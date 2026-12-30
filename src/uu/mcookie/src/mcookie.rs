@@ -12,15 +12,17 @@ use clap::{crate_version, Arg, ArgAction, Command};
 use md5::{Digest, Md5};
 use rand::Rng;
 use uucore::{
-    error::{UResult, USimpleError},
+    error::{strip_errno, UResult, USimpleError},
     format_usage, help_about, help_usage,
     parser::parse_size,
+    show_error,
 };
 
 mod options {
     pub const FILE: &str = "file";
     pub const MAX_SIZE: &str = "max-size";
     pub const VERBOSE: &str = "verbose";
+    pub const OPERANDS: &str = "operands";
 }
 
 const ABOUT: &str = help_about!("mcookie.md");
@@ -71,10 +73,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
             let f = match open_result {
                 Ok(f) => f,
                 Err(err) => {
-                    // Without the " (os error N)" suffix Rust adds.
-                    let err = err.to_string();
-                    let reason = err.split(" (os error").next().unwrap_or(&err);
-                    eprintln!("mcookie: cannot open {file_path}: {reason}");
+                    show_error!("cannot open {file_path}: {}", strip_errno(&err));
                     continue;
                 }
             };
@@ -145,7 +144,7 @@ pub fn uu_app() -> Command {
         )
         // util-linux accepts and ignores operands.
         .arg(
-            Arg::new("operands")
+            Arg::new(options::OPERANDS)
                 .num_args(0..)
                 .hide(true)
                 .action(ArgAction::Append),

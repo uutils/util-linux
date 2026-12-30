@@ -225,6 +225,19 @@ fn test_verbose_repeated_and_operands_ignored() {
 }
 
 #[test]
+fn test_missing_seed_is_reported_and_skipped() {
+    let result = new_ucmd!().args(&["-f", "missing"]).succeeds();
+    // The reason comes from the operating system, which words it differently
+    // on Windows.
+    #[cfg(unix)]
+    result.stderr_is("mcookie: cannot open missing: No such file or directory\n");
+    #[cfg(not(unix))]
+    result
+        .stderr_contains("mcookie: cannot open missing: ")
+        .stderr_does_not_contain("(os error");
+}
+
+#[test]
 fn test_unreadable_seed_counts_as_empty() {
     let (at, mut ucmd) = uutests::at_and_ucmd!();
     at.mkdir("dir");
