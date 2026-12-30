@@ -16,7 +16,7 @@ use std::{fmt, str};
 use clap::builder::{EnumValueParser, PossibleValue};
 use clap::{Arg, ArgAction, ArgGroup, Command, ValueEnum, crate_version};
 use rangemap::RangeInclusiveSet;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
 use crate::errors::ChCpuError;
 
@@ -31,8 +31,13 @@ mod options {
     pub static RESCAN: &str = "rescan";
 }
 
-const ABOUT: &str = help_about!("chcpu.md");
-const USAGE: &str = help_usage!("chcpu.md");
+const ABOUT: &str = "configure CPUs in a multi-processor system.";
+const USAGE: &str = "\
+{} {-e|--enable|-d|--disable|-c|--configure|-g|--deconfigure} cpu-list
+{} {-p|--dispatch} mode
+{} {-r|--rescan}
+{} {-V|--version}
+{} {-h|--help}";
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {

@@ -9,10 +9,12 @@ use linux_raw_sys::ioctl::*;
 use std::collections::BTreeMap;
 #[cfg(target_os = "linux")]
 use uucore::error::USimpleError;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{error::UResult, format_usage};
 
-const ABOUT: &str = help_about!("blockdev.md");
-const USAGE: &str = help_usage!("blockdev.md");
+const ABOUT: &str = "Get or set various block device attributes.";
+const USAGE: &str = "\
+{} <COMMAND...> <DEVICE...>
+{} --report <DEVICE...>";
 
 #[derive(Copy, Clone, Debug)]
 enum IoctlArgType {
