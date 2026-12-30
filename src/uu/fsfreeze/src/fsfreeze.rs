@@ -6,10 +6,12 @@
 use clap::{crate_version, Arg, ArgAction, Command};
 #[cfg(target_os = "linux")]
 use std::{fs::File, io, os::fd::AsRawFd};
+#[cfg(target_os = "linux")]
+use thiserror::Error;
 use uucore::{error::UResult, format_usage};
 #[cfg(target_os = "linux")]
 use uucore::{
-    error::{strip_errno, USimpleError},
+    error::{strip_errno, UError},
     libc,
 };
 
@@ -17,69 +19,84 @@ const ABOUT: &str = "suspends or resumes modifications to a mounted filesystem";
 const USAGE: &str = "{} <--freeze|--unfreeze> <MOUNTPOINT>";
 
 #[cfg(target_os = "linux")]
+#[derive(Debug, Error)]
+enum FsfreezeError {
+    #[error("mutually exclusive arguments: --freeze --unfreeze")]
+    MutuallyExclusive,
+    #[error("neither --freeze or --unfreeze specified")]
+    NoOperation,
+    #[error("no filename specified")]
+    NoFilename,
+    #[error("unexpected number of arguments")]
+    UnexpectedArguments,
+    #[error("cannot open {path}: {}", strip_errno(.source))]
+    Open { path: String, source: io::Error },
+    #[error("stat of {path} failed: {}", strip_errno(.source))]
+    Stat { path: String, source: io::Error },
+    #[error("{0}: is not a directory")]
+    NotADirectory(String),
+    #[error("{path}: {operation} failed: {}", strip_errno(.source))]
+    Ioctl {
+        path: String,
+        operation: &'static str,
+        source: io::Error,
+    },
+}
+
+#[cfg(target_os = "linux")]
+impl UError for FsfreezeError {
+    fn usage(&self) -> bool {
+        matches!(self, Self::UnexpectedArguments)
+    }
+}
+
+#[cfg(target_os = "linux")]
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let matches: clap::ArgMatches = uu_app().try_get_matches_from(args)?;
     let (freeze, unfreeze) = (matches.get_flag("freeze"), matches.get_flag("unfreeze"));
     if freeze && unfreeze {
-        return Err(USimpleError::new(
-            1,
-            "mutually exclusive arguments: --freeze --unfreeze",
-        ));
+        return Err(FsfreezeError::MutuallyExclusive.into());
     }
     if !freeze && !unfreeze {
-        return Err(USimpleError::new(
-            1,
-            "neither --freeze or --unfreeze specified",
-        ));
+        return Err(FsfreezeError::NoOperation.into());
     }
     let mountpoints: Vec<&String> = matches
         .get_many::<String>("mountpoint")
         .map(|values| values.collect())
         .unwrap_or_default();
     let mountpoint = match mountpoints.as_slice() {
-        [] => return Err(USimpleError::new(1, "no filename specified")),
+        [] => return Err(FsfreezeError::NoFilename.into()),
         [mountpoint] => *mountpoint,
-        _ => {
-            return Err(USimpleError::new(
-                1,
-                format!(
-                    "unexpected number of arguments\nTry '{} --help' for more information.",
-                    uucore::util_name()
-                ),
-            ))
-        }
+        _ => return Err(FsfreezeError::UnexpectedArguments.into()),
     };
-    let file = File::open(mountpoint).map_err(|e| {
-        USimpleError::new(1, format!("cannot open {mountpoint}: {}", strip_errno(&e)))
+    let file = File::open(mountpoint).map_err(|source| FsfreezeError::Open {
+        path: mountpoint.clone(),
+        source,
     })?;
-    let metadata = file.metadata().map_err(|e| {
-        USimpleError::new(
-            1,
-            format!("stat of {mountpoint} failed: {}", strip_errno(&e)),
-        )
+    let metadata = file.metadata().map_err(|source| FsfreezeError::Stat {
+        path: mountpoint.clone(),
+        source,
     })?;
     if !metadata.is_dir() {
-        return Err(USimpleError::new(
-            1,
-            format!("{mountpoint}: is not a directory"),
-        ));
+        return Err(FsfreezeError::NotADirectory(mountpoint.clone()).into());
     }
 
-    let (op_name, op_code) = if freeze {
+    let (operation, op_code) = if freeze {
         ("freeze", linux_raw_sys::ioctl::FIFREEZE)
     } else {
         ("unfreeze", linux_raw_sys::ioctl::FITHAW)
     };
 
+    // SAFETY: `file` keeps the descriptor open during the call, and FIFREEZE and
+    // FITHAW ignore their integer argument, so no memory is read or written.
     if unsafe { libc::ioctl(file.as_raw_fd(), op_code.into(), 0) } < 0 {
-        return Err(USimpleError::new(
-            1,
-            format!(
-                "{mountpoint}: {op_name} failed: {}",
-                strip_errno(&io::Error::last_os_error())
-            ),
-        ));
+        return Err(FsfreezeError::Ioctl {
+            path: mountpoint.clone(),
+            operation,
+            source: io::Error::last_os_error(),
+        }
+        .into());
     }
     Ok(())
 }

@@ -55,9 +55,8 @@ mod linux {
             .args(&["-u", "/tmp", "/tmp"])
             .fails()
             .code_is(1)
-            .stderr_only(
-                "fsfreeze: unexpected number of arguments\nTry 'fsfreeze --help' for more information.\n",
-            );
+            .no_stdout()
+            .usage_error("unexpected number of arguments");
     }
 
     #[test]
