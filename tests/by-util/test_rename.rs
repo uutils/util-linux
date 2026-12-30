@@ -616,7 +616,7 @@ mod unix {
     /// there rather than made to pass by accident. CI never runs as root; this
     /// is for the developer who does.
     fn skipped_as_root() -> bool {
-        if uucore::process::geteuid() == 0 {
+        if nix::unistd::geteuid().is_root() {
             println!("test skipped: root is not denied by any mode bit");
             return true;
         }
