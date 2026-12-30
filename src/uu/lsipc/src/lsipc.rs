@@ -263,6 +263,13 @@ impl FromStr for OutputColumns {
 }
 
 #[cfg(target_os = "linux")]
+fn no_resource(args: &ArgMatches) -> bool {
+    !(args.get_flag(options::QUEUES)
+        || args.get_flag(options::SHMEMS)
+        || args.get_flag(options::SEMAPHORES))
+}
+
+#[cfg(target_os = "linux")]
 fn lsipc(
     args: &ArgMatches,
     output_mode: OutputMode,
@@ -304,7 +311,7 @@ fn lsipc(
     let semaphores = args.get_flag(options::SEMAPHORES);
 
     // without a resource, the system limits are shown
-    let print_global = args.get_flag(options::GLOBAL) || !(queues || shmems || semaphores);
+    let print_global = args.get_flag(options::GLOBAL) || no_resource(args);
 
     if print_global {
         table.set_name(c"ipclimits")?;
@@ -319,7 +326,7 @@ fn lsipc(
         &[&ColumnInfo],
         &mut smartcols::Table,
         Option<c_uint>,
-    ) -> Result<(), LsIpcError>;
+    ) -> Result<bool, LsIpcError>;
 
     let config_list: [(bool, GlobalProc, DescribeProc); 3] = [
         (queues, message_queue::print_global, message_queue::describe),
@@ -330,11 +337,14 @@ fn lsipc(
     let id = args.get_one::<c_uint>(options::ID).copied();
 
     for (flag, global, describe) in config_list {
-        if flag || (!queues && !shmems && !semaphores) {
+        if flag || no_resource(args) {
             if print_global {
                 global(args, &columns, &mut table)?;
-            } else {
-                describe(args, time_format, &columns, &mut table, id)?;
+            } else if !describe(args, time_format, &columns, &mut table, id)?
+                && output_mode == OutputMode::Pretty
+            {
+                // the id was not found: there is nothing to show
+                return Ok(());
             }
         }
     }

@@ -26,6 +26,16 @@ fn test_output_columns_without_resource() {
 
 #[test]
 #[cfg(target_os = "linux")]
+fn test_semaphore_limits_description() {
+    new_ucmd!()
+        .args(&["-s", "-g"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("Max semaphores per semaphore set.");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
 fn test_unknown_id() {
     new_ucmd!()
         .args(&["-m", "-i", "2147483647"])
@@ -54,5 +64,7 @@ fn test_pretty_titles_follow_the_columns() {
     let res = new_ucmd!().args(&["-m", "-i", &id_text]).succeeds();
     let stdout = res.no_stderr().stdout_str().to_owned();
     assert!(stdout.contains("Segment size:"), "{stdout}");
+    // an empty value still gets its title
+    assert!(stdout.contains("Status:"), "{stdout}");
     assert!(!stdout.contains("Messages:"), "{stdout}");
 }

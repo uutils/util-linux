@@ -336,10 +336,7 @@ pub(crate) fn new_table(
 }
 
 pub(crate) fn print_pretty_table(table: &Table) -> Result<(), LsIpcError> {
-    // nothing to show when the id was not found
-    let Ok(line) = table.line(0) else {
-        return Ok(());
-    };
+    let line = table.line(0)?;
 
     for (cell_index, column) in table.column_iter(IterDirection::Forward)?.enumerate() {
         let column = column?;

@@ -179,6 +179,8 @@ pub(crate) struct CellRef(NonNull<libscols_cell>);
 
 impl ColumnRef {
     pub(crate) fn name(&self) -> Option<&CStr> {
+        // SAFETY: `self.0` is a valid column of a live table. A non-null name is a
+        // NUL-terminated string owned by the column, borrowed no longer than `self`.
         unsafe {
             let name_ptr = scols_column_get_name(self.0.as_ptr());
             (!name_ptr.is_null()).then(|| CStr::from_ptr(name_ptr))
