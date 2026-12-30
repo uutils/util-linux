@@ -41,6 +41,19 @@ mod linux {
     }
 
     #[test]
+    fn test_failing_operation_verbose() {
+        // A regular file refuses every block ioctl, so nothing is changed.
+        let file = tempfile::NamedTempFile::new().unwrap();
+        new_ucmd!()
+            .args(&["-v", "--flushbufs"])
+            .arg(file.path())
+            .fails()
+            .code_is(1)
+            .stdout_is("flush buffers failed.\n")
+            .stderr_is("blockdev: ioctl error on BLKFLSBUF: Inappropriate ioctl for device\n");
+    }
+
+    #[test]
     fn test_report_continues_on_errors_and_succeeds() {
         new_ucmd!()
             .arg("--report")
