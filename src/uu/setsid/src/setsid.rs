@@ -74,7 +74,6 @@ mod unix {
         if pid < 0 {
             return Err(PrepareError::Setsid(io::Error::last_os_error()));
         }
-        debug_assert_eq!(pid, process::id() as i32);
 
         // On some platforms (i.e. aarch64 Linux) TIOCSCTTY is the same type as the second argument,
         // but on some it is u64, while the expected type is u32.
