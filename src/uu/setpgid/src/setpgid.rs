@@ -7,11 +7,11 @@ use clap::builder::ValueParser;
 use clap::{crate_version, Arg, ArgAction, Command as ClapCommand};
 use uucore::{
     error::{UResult, USimpleError},
-    format_usage, help_about, help_usage,
+    format_usage,
 };
 
-const ABOUT: &str = help_about!("setpgid.md");
-const USAGE: &str = help_usage!("setpgid.md");
+const ABOUT: &str = "Run a program in a new process group";
+const USAGE: &str = "{} [options] <program> [<argument>...]";
 
 #[cfg(target_family = "unix")]
 #[uucore::main]

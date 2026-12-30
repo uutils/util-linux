@@ -20,7 +20,7 @@ use std::{os::fd::AsRawFd, os::unix::fs::OpenOptionsExt};
 
 use uucore::{
     error::{FromIo, UError, UIoError, UResult, USimpleError},
-    format_usage, help_about, help_usage,
+    format_usage,
 };
 
 #[cfg(not(target_os = "windows"))]
@@ -29,8 +29,8 @@ use uucore::libc;
 mod json;
 mod time_formatter;
 
-const ABOUT: &str = help_about!("dmesg.md");
-const USAGE: &str = help_usage!("dmesg.md");
+const ABOUT: &str = "Display or control the kernel ring buffer.";
+const USAGE: &str = "{} [options]";
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
