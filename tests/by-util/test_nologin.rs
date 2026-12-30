@@ -65,6 +65,7 @@ fn test_nologin_help_and_version_exit_1() {
             .arg(arg)
             .fails()
             .code_is(1)
+            .stdout_contains("nologin")
             .stdout_does_not_contain("This account is currently not available.");
     }
 }

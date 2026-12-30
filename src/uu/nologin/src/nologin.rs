@@ -5,7 +5,10 @@
 
 use clap::{crate_version, Arg, ArgAction, Command};
 use std::fs;
-use uucore::{error::UResult, format_usage, help_about, help_usage};
+use uucore::{
+    error::{set_exit_code, UResult},
+    format_usage, help_about, help_usage,
+};
 
 const ABOUT: &str = help_about!("nologin.md");
 const USAGE: &str = help_usage!("nologin.md");
@@ -16,7 +19,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     // 1, an unknown option is a usage error, and operands are ignored.
     if let Err(err) = uu_app().try_get_matches_from(args) {
         let _ = err.print();
-        std::process::exit(1);
+        set_exit_code(1);
+        return Ok(());
     }
 
     // Try to read custom message from /etc/nologin.txt
@@ -26,7 +30,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     };
 
     println!("{}", message);
-    std::process::exit(1);
+    set_exit_code(1);
+    Ok(())
 }
 
 pub fn uu_app() -> Command {
