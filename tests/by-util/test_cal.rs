@@ -400,6 +400,24 @@ fn test_julian_leap_day_before_reform() {
 }
 
 #[test]
+fn test_day_skipped_by_reform_is_not_highlighted() {
+    let expected = [
+        "   September 1752   \n",
+        "Su Mo Tu We Th Fr Sa\n",
+        "       1  2 14 15 16\n",
+        "17 18 19 20 21 22 23\n",
+        "24 25 26 27 28 29 30\n",
+        "                    \n",
+        "                    \n",
+        "                    \n",
+    ];
+    new_ucmd!()
+        .args(&["--color=always", "5", "9", "1752"])
+        .succeeds()
+        .stdout_is(expected.join(""));
+}
+
+#[test]
 fn test_invalid_leap_day_after_reform() {
     new_ucmd!()
         .args(&["29", "2", "1900"])

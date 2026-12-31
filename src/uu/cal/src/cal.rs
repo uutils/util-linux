@@ -151,12 +151,13 @@ fn try_parse_date(year: &str, month: &str, day: &str) -> UResult<(NaiveDate, u32
 
     for format in &formats {
         if let Ok(date) = NaiveDate::parse_from_str(&date_str, format) {
-            return day
+            if let Some(day) = day
                 .parse::<u32>()
                 .ok()
                 .filter(|day| (1..=days_in_month(date.year(), date.month())).contains(day))
-                .map(|day| (date, day))
-                .ok_or_else(|| uucore::error::USimpleError::new(1, "invalid date"));
+            {
+                return Ok((date, day));
+            }
         }
     }
 
