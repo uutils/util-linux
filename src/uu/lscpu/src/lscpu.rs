@@ -140,7 +140,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
                 model_name_info.add_child(CpuInfo::new(
                     "Thread(s) per core",
-                    &(cpu_topology.cpus.len() / core_count).to_string(),
+                    &cpu_topology.threads_per_core().to_string(),
                 ));
 
                 model_name_info.add_child(CpuInfo::new(
