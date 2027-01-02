@@ -7,9 +7,9 @@ use clap::{crate_version, value_parser, Arg, ArgAction, Command};
 use linux_raw_sys::ioctl::*;
 #[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
-#[cfg(target_os = "linux")]
-use uucore::error::USimpleError;
 use uucore::{error::UResult, format_usage};
+#[cfg(target_os = "linux")]
+use uucore::{error::USimpleError, show_error};
 
 const ABOUT: &str = "Get or set various block device attributes.";
 const USAGE: &str = "\
@@ -33,11 +33,20 @@ enum IoctlCommand {
     Operation(u32),
 }
 
+/// An ioctl request code, with its name for the error messages.
+type IoctlCode = (u32, &'static str);
+
+macro_rules! ioctl_code {
+    ($name:ident) => {
+        ($name, stringify!($name))
+    };
+}
+
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
 enum BlockdevCommand {
     SetVerbosity(bool),
-    Ioctl(&'static str, u32, IoctlCommand),
+    Ioctl(&'static str, IoctlCode, IoctlCommand),
 }
 
 const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
@@ -45,13 +54,17 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
     ("quiet", BlockdevCommand::SetVerbosity(false)),
     (
         "flushbufs",
-        BlockdevCommand::Ioctl("flush buffers", BLKFLSBUF, IoctlCommand::Operation(0)),
+        BlockdevCommand::Ioctl(
+            "flush buffers",
+            ioctl_code!(BLKFLSBUF),
+            IoctlCommand::Operation(0),
+        ),
     ),
     (
         "getalignoff",
         BlockdevCommand::Ioctl(
             "get alignment offset in bytes",
-            BLKALIGNOFF,
+            ioctl_code!(BLKALIGNOFF),
             IoctlCommand::GetAttribute(IoctlArgType::Int),
         ),
     ),
@@ -59,7 +72,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getbsz",
         BlockdevCommand::Ioctl(
             "get blocksize",
-            BLKBSZGET,
+            ioctl_code!(BLKBSZGET),
             IoctlCommand::GetAttribute(IoctlArgType::Int),
         ),
     ),
@@ -67,7 +80,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getdiscardzeroes",
         BlockdevCommand::Ioctl(
             "get discard zeroes support status",
-            BLKDISCARDZEROES,
+            ioctl_code!(BLKDISCARDZEROES),
             IoctlCommand::GetAttribute(IoctlArgType::Int),
         ),
     ),
@@ -75,7 +88,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getfra",
         BlockdevCommand::Ioctl(
             "get filesystem readahead",
-            BLKFRAGET,
+            ioctl_code!(BLKFRAGET),
             IoctlCommand::GetAttribute(IoctlArgType::Long),
         ),
     ),
@@ -83,7 +96,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getiomin",
         BlockdevCommand::Ioctl(
             "get minimum I/O size",
-            BLKIOMIN,
+            ioctl_code!(BLKIOMIN),
             IoctlCommand::GetAttribute(IoctlArgType::Int),
         ),
     ),
@@ -91,7 +104,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getioopt",
         BlockdevCommand::Ioctl(
             "get optimal I/O size",
-            BLKIOOPT,
+            ioctl_code!(BLKIOOPT),
             IoctlCommand::GetAttribute(IoctlArgType::Int),
         ),
     ),
@@ -99,7 +112,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getmaxsect",
         BlockdevCommand::Ioctl(
             "get max sectors per request",
-            BLKSECTGET,
+            ioctl_code!(BLKSECTGET),
             IoctlCommand::GetAttribute(IoctlArgType::Short),
         ),
     ),
@@ -107,7 +120,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getpbsz",
         BlockdevCommand::Ioctl(
             "get physical block (sector) size",
-            BLKPBSZGET,
+            ioctl_code!(BLKPBSZGET),
             IoctlCommand::GetAttribute(IoctlArgType::Int),
         ),
     ),
@@ -115,7 +128,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getra",
         BlockdevCommand::Ioctl(
             "get readahead",
-            BLKRAGET,
+            ioctl_code!(BLKRAGET),
             IoctlCommand::GetAttribute(IoctlArgType::Long),
         ),
     ),
@@ -123,7 +136,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getro",
         BlockdevCommand::Ioctl(
             "get read-only",
-            BLKROGET,
+            ioctl_code!(BLKROGET),
             IoctlCommand::GetAttribute(IoctlArgType::Int),
         ),
     ),
@@ -131,7 +144,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getsize64",
         BlockdevCommand::Ioctl(
             "get size in bytes",
-            BLKGETSIZE64,
+            ioctl_code!(BLKGETSIZE64),
             IoctlCommand::GetAttribute(IoctlArgType::U64),
         ),
     ),
@@ -139,7 +152,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getsize",
         BlockdevCommand::Ioctl(
             "get 32-bit sector count (deprecated, use --getsz)",
-            BLKGETSIZE,
+            ioctl_code!(BLKGETSIZE),
             IoctlCommand::GetAttribute(IoctlArgType::Long),
         ),
     ),
@@ -147,7 +160,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getss",
         BlockdevCommand::Ioctl(
             "get logical block (sector) size",
-            BLKSSZGET,
+            ioctl_code!(BLKSSZGET),
             IoctlCommand::GetAttribute(IoctlArgType::Int),
         ),
     ),
@@ -155,7 +168,7 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "getsz",
         BlockdevCommand::Ioctl(
             "get size in 512-byte sectors",
-            BLKGETSIZE64,
+            ioctl_code!(BLKGETSIZE64),
             IoctlCommand::GetAttribute(IoctlArgType::U64Sectors),
         ),
     ),
@@ -163,33 +176,49 @@ const BLOCKDEV_ACTIONS: &[(&str, BlockdevCommand)] = &[
         "rereadpt",
         BlockdevCommand::Ioctl(
             "reread partition table",
-            BLKRRPART,
+            ioctl_code!(BLKRRPART),
             IoctlCommand::Operation(0),
         ),
     ),
     (
         "setbsz",
-        BlockdevCommand::Ioctl("set blocksize", BLKBSZSET, IoctlCommand::SetAttribute),
+        BlockdevCommand::Ioctl(
+            "set blocksize",
+            ioctl_code!(BLKBSZSET),
+            IoctlCommand::SetAttribute,
+        ),
     ),
     (
         "setfra",
         BlockdevCommand::Ioctl(
             "set filesystem readahead",
-            BLKFRASET,
+            ioctl_code!(BLKFRASET),
             IoctlCommand::SetAttribute,
         ),
     ),
     (
         "setra",
-        BlockdevCommand::Ioctl("set readahead", BLKRASET, IoctlCommand::SetAttribute),
+        BlockdevCommand::Ioctl(
+            "set readahead",
+            ioctl_code!(BLKRASET),
+            IoctlCommand::SetAttribute,
+        ),
     ),
     (
         "setro",
-        BlockdevCommand::Ioctl("set read-only", BLKROSET, IoctlCommand::Operation(1)),
+        BlockdevCommand::Ioctl(
+            "set read-only",
+            ioctl_code!(BLKROSET),
+            IoctlCommand::Operation(1),
+        ),
     ),
     (
         "setrw",
-        BlockdevCommand::Ioctl("set read-write", BLKROSET, IoctlCommand::Operation(0)),
+        BlockdevCommand::Ioctl(
+            "set read-write",
+            ioctl_code!(BLKROSET),
+            IoctlCommand::Operation(0),
+        ),
     ),
 ];
 
@@ -198,11 +227,22 @@ mod linux {
     use crate::*;
     use std::{fs::File, io, os::fd::AsRawFd};
     use std::{io::Read, os::unix::fs::MetadataExt, path::Path};
-    use uucore::{error::UIoError, libc};
+    use uucore::{error::strip_errno, libc};
 
-    unsafe fn uu_ioctl<T>(device_file: &File, ioctl_code: u32, input: T) -> UResult<()> {
-        if libc::ioctl(device_file.as_raw_fd(), ioctl_code.into(), input) < 0 {
-            Err(Box::new(UIoError::from(io::Error::last_os_error())))
+    /// Opens a device, naming it in the error like util-linux does.
+    pub fn open_device(path: &str) -> UResult<File> {
+        File::open(path)
+            .map_err(|e| USimpleError::new(1, format!("cannot open {path}: {}", strip_errno(&e))))
+    }
+
+    unsafe fn uu_ioctl<T>(device_file: &File, ioctl_code: IoctlCode, input: T) -> UResult<()> {
+        let (code, code_name) = ioctl_code;
+        if libc::ioctl(device_file.as_raw_fd(), code.into(), input) < 0 {
+            let err = io::Error::last_os_error();
+            Err(USimpleError::new(
+                1,
+                format!("ioctl error on {code_name}: {}", strip_errno(&err)),
+            ))
         } else {
             Ok(())
         }
@@ -210,12 +250,12 @@ mod linux {
 
     unsafe fn get_ioctl_attribute(
         device_file: &File,
-        ioctl_code: u32,
+        ioctl_code: IoctlCode,
         ioctl_type: IoctlArgType,
     ) -> UResult<u64> {
         unsafe fn ioctl_get<T: Default + Into<u64>>(
             device: &File,
-            ioctl_code: u32,
+            ioctl_code: IoctlCode,
         ) -> UResult<u64> {
             let mut retval: T = Default::default();
             uu_ioctl(device, ioctl_code, &mut retval as *mut T as usize).map(|_| retval.into())
@@ -247,7 +287,7 @@ mod linux {
     }
 
     pub fn do_report(device_path: &str) -> UResult<()> {
-        let device_file = File::open(device_path)?;
+        let device_file = open_device(device_path)?;
         let partition_offset = get_partition_offset(&device_file)?;
         let report_ioctls = &["getro", "getra", "getss", "getbsz", "getsize64"];
         let ioctl_values = report_ioctls
@@ -261,6 +301,7 @@ mod linux {
                     unreachable!()
                 };
                 unsafe { get_ioctl_attribute(&device_file, *ioctl_code, *ioctl_type) }
+                    .map_err(|_| USimpleError::new(1, format!("ioctl error on {device_path}")))
             })
             .collect::<Result<Vec<u64>, _>>()?;
         println!(
@@ -279,14 +320,29 @@ mod linux {
     pub fn do_ioctl_command(
         device: &File,
         name: &str,
-        ioctl_code: u32,
+        ioctl_code: IoctlCode,
         ioctl_action: &IoctlCommand,
         verbose: bool,
         arg: usize,
     ) -> UResult<()> {
+        let failed = |e| {
+            if verbose {
+                println!("{name} failed.");
+            }
+            e
+        };
         match ioctl_action {
             IoctlCommand::GetAttribute(ioctl_type) => {
-                let ret = unsafe { get_ioctl_attribute(device, ioctl_code, *ioctl_type)? };
+                let ret = unsafe { get_ioctl_attribute(device, ioctl_code, *ioctl_type) }.map_err(
+                    |e| {
+                        // util-linux has its own message for --getsz, and no "failed." line
+                        if matches!(ioctl_type, IoctlArgType::U64Sectors) {
+                            USimpleError::new(1, "could not get device size")
+                        } else {
+                            failed(e)
+                        }
+                    },
+                )?;
                 if verbose {
                     println!("{name}: {ret}");
                 } else {
@@ -294,13 +350,13 @@ mod linux {
                 }
             }
             IoctlCommand::SetAttribute => {
-                unsafe { uu_ioctl(device, ioctl_code, arg)? };
+                unsafe { uu_ioctl(device, ioctl_code, arg) }.map_err(failed)?;
                 if verbose {
                     println!("{name} succeeded.");
                 }
             }
             IoctlCommand::Operation(param) => {
-                unsafe { uu_ioctl(device, ioctl_code, param)? };
+                unsafe { uu_ioctl(device, ioctl_code, param) }.map_err(failed)?;
                 if verbose {
                     println!("{name} succeeded.");
                 }
@@ -316,8 +372,6 @@ use linux::*;
 #[cfg(target_os = "linux")]
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
-    use std::fs::File;
-
     let matches: clap::ArgMatches = uu_app().try_get_matches_from(args)?;
     let devices = matches
         .get_many::<String>("devices")
@@ -325,8 +379,12 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     if matches.get_flag("report") {
         println!("RO    RA   SSZ   BSZ        StartSec            Size   Device");
+        // Like util-linux, a device that cannot be reported is named on
+        // stderr and does not change the exit status.
         for device_path in devices {
-            uucore::show_if_err!(do_report(device_path));
+            if let Err(e) = do_report(device_path) {
+                show_error!("{e}");
+            }
         }
         Ok(())
     } else {
@@ -346,25 +404,20 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
         for device_path in devices {
             let mut verbose = false;
-            let device_file = File::open(device_path)?;
+            let device_file = open_device(device_path)?;
             for (operation, value) in operations.values() {
                 match operation {
                     BlockdevCommand::SetVerbosity(true) => verbose = true,
                     BlockdevCommand::SetVerbosity(false) => verbose = false,
                     BlockdevCommand::Ioctl(description, ioctl_code, ioctl_action) => {
-                        if let Err(e) = do_ioctl_command(
+                        do_ioctl_command(
                             &device_file,
                             description,
                             *ioctl_code,
                             ioctl_action,
                             verbose,
                             *value,
-                        ) {
-                            if verbose {
-                                println!("{description} failed.");
-                            }
-                            return Err(e);
-                        }
+                        )?;
                     }
                 }
             }
