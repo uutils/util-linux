@@ -75,6 +75,10 @@ mod test_setsid;
 #[path = "by-util/test_last.rs"]
 mod test_last;
 
+#[cfg(feature = "look")]
+#[path = "by-util/test_look.rs"]
+mod test_look;
+
 #[cfg(feature = "dmesg")]
 #[path = "by-util/test_dmesg.rs"]
 mod test_dmesg;
