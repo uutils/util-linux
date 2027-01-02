@@ -1,0 +1,17 @@
+[package]
+name = "uu_lsblk"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+path = "src/lsblk.rs"
+
+[[bin]]
+name = "lsblk"
+path = "src/main.rs"
+
+[dependencies]
+uucore = { workspace = true, features = ["utmpx"] }
+clap = { workspace = true}
+dns-lookup = { workspace = true }
+parse_datetime = { workspace = true }

@@ -1624,6 +1624,7 @@ dependencies = [
  "uu_fsfreeze",
  "uu_hexdump",
  "uu_last",
+ "uu_lsblk",
  "uu_lscpu",
  "uu_lsipc",
  "uu_lslocks",
@@ -1715,6 +1716,16 @@ dependencies = [
 
 [[package]]
 name = "uu_last"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "dns-lookup",
+ "parse_datetime",
+ "uucore",
+]
+
+[[package]]
+name = "uu_lsblk"
 version = "0.0.1"
 dependencies = [
  "clap",
