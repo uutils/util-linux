@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader};
 use std::str::FromStr;
+use uucore::show_error;
 
 use crate::column::ColumnInfo;
 use crate::display::{
@@ -387,15 +388,15 @@ pub(crate) fn describe(
     columns: &[&ColumnInfo],
     table: &mut Table,
     id: Option<c_uint>,
-) -> Result<(), LsIpcError> {
+) -> Result<bool, LsIpcError> {
     let now = time_of_day()?;
     let sys_v_ipc = SysVIpc::new(id)?;
 
     if let Some(id) = id
         && sys_v_ipc.0.len() != 1
     {
-        eprintln!("id {id} not found");
-        return Ok(());
+        show_error!("id {id} not found");
+        return Ok(false);
     }
 
     table.set_name(c"sharedmemory")?;
@@ -420,7 +421,8 @@ pub(crate) fn describe(
                 b"CTIME" => format_time(time_format, &now, entry.ctime)?.map(Cow::Owned),
                 b"ATTACH" => format_time(time_format, &now, entry.atime)?.map(Cow::Owned),
                 b"DETACH" => format_time(time_format, &now, entry.dtime)?.map(Cow::Owned),
-                b"COMMAND" => pid_command_line(entry.cpid).map(Cow::Owned).map(Some)?,
+                // the process may be gone: the column is then empty
+                b"COMMAND" => pid_command_line(entry.cpid).ok().map(Cow::Owned),
                 b"STATUS" => Some(Cow::Owned(CString::new(entry.status_desc()).unwrap())),
                 b"SIZE" => describe_size(entry.segsz, args.get_flag(crate::options::BYTES)),
                 b"OWNER" => describe_owner(&mut users, entry.uid),
@@ -438,5 +440,5 @@ pub(crate) fn describe(
             }
         }
     }
-    Ok(())
+    Ok(true)
 }

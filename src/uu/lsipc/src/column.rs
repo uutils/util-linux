@@ -9,6 +9,7 @@ use std::str::FromStr;
 use smartcols_sys::{SCOLS_FL_NOEXTREMES, SCOLS_FL_RIGHT, SCOLS_FL_TRUNC};
 
 use crate::errors::LsIpcError;
+use crate::no_resource;
 
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct ColumnInfo {
@@ -164,16 +165,14 @@ impl From<&'_ clap::ArgMatches> for OutputColumns {
             return Self::default();
         };
 
-        let allowed_column_names = if args.get_flag(crate::options::GLOBAL) {
+        let allowed_column_names = if args.get_flag(crate::options::GLOBAL) || no_resource(args) {
             &all::SUMMARY[..]
         } else if args.get_flag(crate::options::QUEUES) {
             &all::QUEUES[..]
         } else if args.get_flag(crate::options::SHMEMS) {
             &all::SHARED_MEMORY[..]
-        } else if args.get_flag(crate::options::SEMAPHORES) {
-            &all::SEMAPHORES[..]
         } else {
-            unreachable!()
+            &all::SEMAPHORES[..]
         };
 
         let (list, not_applicable): (Vec<&ColumnInfo>, Vec<&ColumnInfo>) =
@@ -245,7 +244,7 @@ pub(crate) fn filter_defaults(
         columns.extend(default::SEMAPHORES);
     }
 
-    if args.get_flag(crate::options::GLOBAL) {
+    if args.get_flag(crate::options::GLOBAL) || no_resource(args) {
         columns.extend(default::GLOBAL);
     }
 

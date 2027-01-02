@@ -23,6 +23,10 @@ mod test_lscpu;
 #[path = "by-util/test_lsmem.rs"]
 mod test_lsmem;
 
+#[cfg(feature = "lsipc")]
+#[path = "by-util/test_lsipc.rs"]
+mod test_lsipc;
+
 #[cfg(feature = "lslocks")]
 #[path = "by-util/test_lslocks.rs"]
 mod test_lslocks;

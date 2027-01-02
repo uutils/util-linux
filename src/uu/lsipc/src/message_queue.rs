@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader};
 use std::str::FromStr;
+use uucore::show_error;
 
 use crate::column::ColumnInfo;
 use crate::display::{
@@ -337,15 +338,15 @@ pub(crate) fn describe(
     columns: &[&ColumnInfo],
     table: &mut Table,
     id: Option<c_uint>,
-) -> Result<(), LsIpcError> {
+) -> Result<bool, LsIpcError> {
     let now = time_of_day()?;
     let sys_v_ipc = SysVIpc::new(id)?;
 
     if let Some(id) = id
         && sys_v_ipc.0.len() != 1
     {
-        eprintln!("id {id} not found");
-        return Ok(());
+        show_error!("id {id} not found");
+        return Ok(false);
     }
 
     table.set_name(c"messages")?;
@@ -386,5 +387,5 @@ pub(crate) fn describe(
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
