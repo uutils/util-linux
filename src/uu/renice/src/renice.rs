@@ -6,7 +6,7 @@
 use std::io::Write;
 
 use clap::{crate_version, Arg, Command};
-use uucore::error::{set_exit_code, UResult, USimpleError};
+use uucore::error::{set_exit_code, strip_errno, UResult, USimpleError};
 use uucore::format_usage;
 
 const ABOUT: &str = "Alter priority of running processes";
@@ -27,6 +27,18 @@ impl Who {
             Self::Group => "process group ID",
             Self::User => "user ID",
         }
+    }
+}
+
+#[cfg(unix)]
+impl Who {
+    // The PRIO_* constants are c_uint on glibc and c_int on other libcs
+    fn which(self) -> libc::c_int {
+        (match self {
+            Self::Process => libc::PRIO_PROCESS,
+            Self::Group => libc::PRIO_PGRP,
+            Self::User => libc::PRIO_USER,
+        }) as libc::c_int
     }
 }
 
@@ -53,14 +65,10 @@ fn parse_long(arg: &str) -> Option<i64> {
 
 #[cfg(unix)]
 fn get_priority(who: Who, id: u32) -> Result<i32, std::io::Error> {
-    let which = match who {
-        Who::Process => libc::PRIO_PROCESS,
-        Who::Group => libc::PRIO_PGRP,
-        Who::User => libc::PRIO_USER,
-    };
     // -1 is a valid priority, so errno is the only way to tell an error
     errno::set_errno(errno::Errno(0));
-    let priority = unsafe { libc::getpriority(which as _, id as _) };
+    // SAFETY: getpriority only takes integers, no memory is involved
+    let priority = unsafe { libc::getpriority(who.which() as _, id as _) };
     if priority == -1 && errno::errno().0 != 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -69,12 +77,8 @@ fn get_priority(who: Who, id: u32) -> Result<i32, std::io::Error> {
 
 #[cfg(unix)]
 fn set_priority(who: Who, id: u32, priority: i32) -> Result<(), std::io::Error> {
-    let which = match who {
-        Who::Process => libc::PRIO_PROCESS,
-        Who::Group => libc::PRIO_PGRP,
-        Who::User => libc::PRIO_USER,
-    };
-    if unsafe { libc::setpriority(which as _, id as _, priority) } == -1 {
+    // SAFETY: setpriority only takes integers, no memory is involved
+    if unsafe { libc::setpriority(who.which() as _, id as _, priority) } == -1 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
@@ -90,21 +94,21 @@ fn set_priority(_who: Who, _id: u32, _priority: i32) -> Result<(), std::io::Erro
     Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 
-/// Strip the " (os error N)" suffix of an io::Error to get the plain strerror text.
-fn strerror(err: &std::io::Error) -> String {
-    let text = err.to_string();
-    match text.find(" (os error") {
-        Some(pos) => text[..pos].to_string(),
-        None => text,
-    }
-}
-
-fn donice(who: Who, id: u32, priority: i32, relative: bool) -> bool {
+fn donice(
+    who: Who,
+    id: u32,
+    priority: i32,
+    relative: bool,
+    write_error: &mut Option<std::io::Error>,
+) -> bool {
     let name = who.name();
     let old = match get_priority(who, id) {
         Ok(old) => old,
         Err(e) => {
-            uucore::show_error!("failed to get priority for {id} ({name}): {}", strerror(&e));
+            uucore::show_error!(
+                "failed to get priority for {id} ({name}): {}",
+                strip_errno(&e)
+            );
             return false;
         }
     };
@@ -115,29 +119,37 @@ fn donice(who: Who, id: u32, priority: i32, relative: bool) -> bool {
     }
     .clamp(-20, 19);
     if let Err(e) = set_priority(who, id, new) {
-        uucore::show_error!("failed to set priority for {id} ({name}): {}", strerror(&e));
+        uucore::show_error!(
+            "failed to set priority for {id} ({name}): {}",
+            strip_errno(&e)
+        );
         return false;
     }
     match get_priority(who, id) {
-        Ok(new) => writeln!(
-            std::io::stdout(),
-            "{id} ({name}) old priority {old}, new priority {new}"
-        )
-        .is_ok(),
+        Ok(new) => {
+            if let Err(e) = writeln!(
+                std::io::stdout(),
+                "{id} ({name}) old priority {old}, new priority {new}"
+            ) {
+                *write_error = Some(e);
+            }
+            true
+        }
         Err(e) => {
-            uucore::show_error!("failed to get priority for {id} ({name}): {}", strerror(&e));
+            uucore::show_error!(
+                "failed to get priority for {id} ({name}): {}",
+                strip_errno(&e)
+            );
             false
         }
     }
 }
 
 fn user_id(name: &str) -> Option<u32> {
+    // usr2uid also accepts a numeric uid, but only one with a passwd entry
     #[cfg(unix)]
-    if let Ok(cname) = std::ffi::CString::new(name) {
-        let pwd = unsafe { libc::getpwnam(cname.as_ptr()) };
-        if !pwd.is_null() {
-            return Some(unsafe { (*pwd).pw_uid });
-        }
+    if let Ok(uid) = uucore::entries::usr2uid(name) {
+        return Some(uid);
     }
     parse_long(name).and_then(|id| u32::try_from(id).ok())
 }
@@ -203,11 +215,12 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
             ),
         ));
     };
-    // procps keeps the C int conversion of the strtol() result
+    // util-linux truncates the value to an int: 4294967301 sets 5
     let priority = priority as i32;
 
     let mut who = Who::Process;
     let mut ok = true;
+    let mut write_error = None;
     for arg in ids {
         match arg.as_str() {
             "-g" | "--pgrp" => {
@@ -241,7 +254,11 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 }
             }
         };
-        ok &= donice(who, id, priority, relative);
+        ok &= donice(who, id, priority, relative, &mut write_error);
+    }
+    if let Some(e) = write_error {
+        uucore::show_error!("write error: {}", strip_errno(&e));
+        ok = false;
     }
     if !ok {
         set_exit_code(1);
