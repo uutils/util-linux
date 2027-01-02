@@ -29,6 +29,7 @@ First, reimplement the most important tools from util-linux:
 - [ ] `chmem`: Manages kernel memory usage.
 
 ## Filesystem Tools
+- [x] `copyfilerange`: Copies ranges from one file to another.
 - [ ] `findmnt`: Lists mounted filesystems.
 - [ ] `mountpoint`: Checks if a directory is a mountpoint. (started)
 - [ ] `fsck`: Checks and repairs filesystems.
