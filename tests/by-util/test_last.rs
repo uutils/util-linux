@@ -343,3 +343,112 @@ fn test_missing_file_is_named() {
         .code_is(1)
         .stderr_is("last: cannot open /non/existing/wtmp: No such file or directory\n");
 }
+
+// One record in the layout of last.input.1
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn utmp_record(ut_type: u8, line: &str, user: &str, time: u32) -> Vec<u8> {
+    let mut record = vec![0; 384];
+    record[0] = ut_type;
+    record[8..8 + line.len()].copy_from_slice(line.as_bytes());
+    record[44..44 + user.len()].copy_from_slice(user.as_bytes());
+    record[340..344].copy_from_slice(&time.to_le_bytes());
+    record
+}
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn test_crash_before_a_later_shutdown() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let records = [
+        utmp_record(2, "~", "reboot", 1_741_420_800),
+        utmp_record(7, "tty2", "ferris", 1_741_420_860),
+        utmp_record(2, "~", "reboot", 1_741_428_000),
+        utmp_record(7, "tty2", "ferris", 1_741_428_060),
+        utmp_record(1, "~", "shutdown", 1_741_431_600),
+    ];
+    at.write_bytes("wtmp", &records.concat());
+
+    ucmd.env("TZ", "UTC")
+        .args(&["--nohostname", "--file", "wtmp"])
+        .succeeds()
+        .stdout_is(
+            "ferris   tty2         Sat Mar  8 10:01 - down  (00:59)\n\
+             reboot   system boot  Sat Mar  8 10:00 - 11:00 (01:00)\n\
+             ferris   tty2         Sat Mar  8 08:01 - crash (01:59)\n\
+             reboot   system boot  Sat Mar  8 08:00 - crash (02:00)\n\
+             \nwtmp begins Sat Mar  8 08:00:00 2025\n",
+        );
+}
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn test_run_level_0_is_not_a_crash() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let mut run_level = utmp_record(1, "~", "runlevel", 1_741_424_400);
+    run_level[4] = b'0';
+    let records = [
+        utmp_record(2, "~", "reboot", 1_741_420_800),
+        utmp_record(7, "tty2", "ferris", 1_741_420_860),
+        run_level,
+        utmp_record(2, "~", "reboot", 1_741_428_000),
+        utmp_record(1, "~", "shutdown", 1_741_431_600),
+    ];
+    at.write_bytes("wtmp", &records.concat());
+
+    ucmd.env("TZ", "UTC")
+        .args(&["--nohostname", "--file", "wtmp"])
+        .succeeds()
+        .stdout_is(
+            "reboot   system boot  Sat Mar  8 10:00 - 11:00 (01:00)\n\
+             ferris   tty2         Sat Mar  8 08:01 - down  (00:59)\n\
+             reboot   system boot  Sat Mar  8 08:00 - 09:00 (01:00)\n\
+             \nwtmp begins Sat Mar  8 08:00:00 2025\n",
+        );
+}
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn test_login_ends_the_previous_session_on_the_tty() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let records = [
+        utmp_record(7, "pts/0", "alice", 1_741_420_800),
+        utmp_record(7, "pts/1", "carol", 1_741_421_400),
+        utmp_record(7, "pts/0", "bob", 1_741_424_400),
+        utmp_record(8, "pts/0", "", 1_741_428_000),
+    ];
+    at.write_bytes("wtmp", &records.concat());
+
+    ucmd.env("TZ", "UTC")
+        .args(&["--nohostname", "--file", "wtmp"])
+        .succeeds()
+        .stdout_is(
+            "bob      pts/0        Sat Mar  8 09:00 - 10:00 (01:00)\n\
+             carol    pts/1        Sat Mar  8 08:10   still logged in\n\
+             alice    pts/0        Sat Mar  8 08:00 - 09:00 (01:00)\n\
+             \nwtmp begins Sat Mar  8 08:00:00 2025\n",
+        );
+}
+
+#[test]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "openbsd")))]
+fn test_sessions_without_tty_end_with_their_process() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let record = |ut_type, user, pid, time| {
+        let mut record = utmp_record(ut_type, "", user, time);
+        record[4] = pid;
+        record
+    };
+    let records = [
+        record(7, "alice", 1, 1_741_420_800),
+        record(7, "bob", 2, 1_741_424_400),
+        record(8, "", 1, 1_741_428_000),
+        record(8, "", 2, 1_741_431_600),
+    ];
+    at.write_bytes("wtmp", &records.concat());
+
+    ucmd.env("TZ", "UTC")
+        .args(&["--nohostname", "--file", "wtmp"])
+        .succeeds()
+        .stdout_contains("Sat Mar  8 09:00 - 11:00 (02:00)")
+        .stdout_contains("Sat Mar  8 08:00 - 10:00 (02:00)");
+}

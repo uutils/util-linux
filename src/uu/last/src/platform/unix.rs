@@ -13,6 +13,7 @@ use uucore::error::USimpleError;
 use uucore::utmpx::time::{OffsetDateTime, UtcOffset};
 use uucore::utmpx::{time, Utmpx, UtmpxRecord};
 
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::fs;
 use std::io;
@@ -111,7 +112,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let mut last = Last {
         last_reboot_ut: None,
         last_shutdown_ut: None,
-        last_dead_ut: vec![],
+        last_end_ut: HashMap::new(),
         system,
         dns,
         host_last: hostlast,
@@ -159,10 +160,22 @@ const RUN_LEVEL_STR: &str = "runlevel";
 const REBOOT_STR: &str = "reboot";
 const SHUTDOWN_STR: &str = "shutdown";
 
+/// What the login and logout of a session have in common: the tty, or the
+/// process if there is no tty.
+fn session_key(ut: &Utmpx) -> String {
+    let tty = ut.tty_device();
+    if tty.is_empty() {
+        ut.pid().to_string()
+    } else {
+        tty
+    }
+}
+
 struct Last {
     last_reboot_ut: Option<Utmpx>,
     last_shutdown_ut: Option<Utmpx>,
-    last_dead_ut: Vec<Utmpx>,
+    // The next logout or login for each `session_key`
+    last_end_ut: HashMap<String, Utmpx>,
     system: bool,
     dns: bool,
     host_last: bool,
@@ -264,34 +277,37 @@ impl Last {
                 break;
             }
             if ut.is_user_process() {
-                let mut dead_proc: Option<Utmpx> = None;
-                if let Some(pos) = self
-                    .last_dead_ut
-                    .iter()
-                    .position(|dead_ut| ut.tty_device() == dead_ut.tty_device())
-                {
-                    dead_proc = Some(self.last_dead_ut.swap_remove(pos));
-                }
-                if self.print_user(&ut, dead_proc.as_ref()) {
+                let end_ut = self.last_end_ut.remove(&session_key(&ut));
+                if self.print_user(&ut, end_ut.as_ref()) {
                     counter += 1;
                 }
+                self.last_end_ut.insert(session_key(&ut), ut);
             } else if ut.user() == RUN_LEVEL_STR {
                 if self.print_runlevel(&ut) {
                     counter += 1;
+                }
+                // Run levels 0 and 6 shut the system down
+                if matches!((ut.pid() % 256) as u8, b'0' | b'6') {
+                    self.last_shutdown_ut = Some(ut);
+                    self.last_reboot_ut = None;
+                    self.last_end_ut.clear();
                 }
             } else if ut.user() == SHUTDOWN_STR {
                 if self.print_shutdown(&ut) {
                     counter += 1;
                 }
                 self.last_shutdown_ut = Some(ut);
+                self.last_reboot_ut = None;
+                self.last_end_ut.clear();
             } else if ut.user() == REBOOT_STR {
                 if self.print_reboot(&ut) {
                     counter += 1;
                 }
                 self.last_reboot_ut = Some(ut);
+                self.last_end_ut.clear();
             } else if ut.user() == "" {
                 // Dead process end date
-                self.last_dead_ut.push(ut);
+                self.last_end_ut.insert(session_key(&ut), ut);
             }
         }
 
@@ -397,14 +413,24 @@ impl Last {
             );
         }
 
-        let reboot_datetime: Option<OffsetDateTime>;
-        let shutdown_datetime: Option<OffsetDateTime>;
+        // If a reboot has occurred since this record, but no shutdown is recorded before it,
+        // then a crash must have occurred.
         if let Some(reboot) = &self.last_reboot_ut {
-            reboot_datetime = Some(reboot.login_time());
-        } else {
-            reboot_datetime = None;
+            let reboot_datetime = reboot.login_time();
+            // A boot counts as crashed only if a later boot was shut down
+            if ut.is_user_process()
+                || (ut.user() == REBOOT_STR
+                    && self
+                        .last_shutdown_ut
+                        .as_ref()
+                        .is_some_and(|shutdown| reboot_datetime < shutdown.login_time()))
+            {
+                let time_delta = calculate_time_delta(&curr_datetime, &reboot_datetime);
+                return ("- crash".to_string(), duration_string(time_delta));
+            }
         }
 
+        let shutdown_datetime: Option<OffsetDateTime>;
         if let Some(shutdown) = &self.last_shutdown_ut {
             shutdown_datetime = Some(shutdown.login_time());
         } else {
@@ -413,13 +439,7 @@ impl Last {
 
         if shutdown_datetime.is_none() {
             if ut.is_user_process() {
-                // If a reboot has occurred since the user logged in, but not shutdown is recorded
-                // then a crash must have occurred.
-                if reboot_datetime.is_some() && reboot_datetime.unwrap() > ut.login_time() {
-                    ("- crash".to_string(), "".to_string())
-                } else {
-                    ("  still logged in".to_string(), "".to_string())
-                }
+                ("  still logged in".to_string(), "".to_string())
             } else {
                 ("  still running".to_string(), "".to_string())
             }
