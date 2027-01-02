@@ -1824,6 +1824,7 @@ name = "uu_renice"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "errno",
  "libc",
  "uucore",
 ]
