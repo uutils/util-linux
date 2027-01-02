@@ -246,3 +246,57 @@ fn test_task_pid_0() {
         "There should be at least one entry when -p 0 is used"
     );
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_raw_output() {
+    let result = new_ucmd!().args(&["-r", "-t", "net"]).succeeds();
+    let stdout = result.stdout_str();
+    let mut lines = stdout.lines();
+    assert_eq!(lines.next(), Some("NS TYPE NPROCS PID USER COMMAND"));
+    let first = lines.next().expect("at least one net namespace");
+    // raw output is space separated, without the column alignment
+    assert!(!first.contains("  "));
+    assert!(first.split(' ').nth(1) == Some("net"));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_json_output() {
+    let result = new_ucmd!().args(&["-J", "-t", "net"]).succeeds();
+    let stdout = result.stdout_str();
+    assert!(stdout.starts_with("{\n   \"namespaces\": [\n"));
+    // ns, nprocs and pid are numbers, type and user are strings
+    assert!(regex::Regex::new(
+        r#""ns": \d+,\n\s+"type": "net",\n\s+"nprocs": \d+,\n\s+"pid": \d+,"#
+    )
+    .unwrap()
+    .is_match(stdout));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_list_output_is_the_default() {
+    let default = new_ucmd!()
+        .args(&["-t", "net"])
+        .succeeds()
+        .stdout_move_str();
+    let list = new_ucmd!()
+        .args(&["-l", "-t", "net"])
+        .succeeds()
+        .stdout_move_str();
+    // the count of processes can change between the two runs
+    assert_eq!(default.lines().count(), list.lines().count());
+    // and so can the width of the columns: compare the names only
+    let header = |out: &str| -> Vec<String> {
+        let line = out.lines().next().unwrap();
+        line.split_whitespace().map(String::from).collect()
+    };
+    assert_eq!(header(&default), header(&list));
+    assert_eq!(header(&default)[..3], ["NS", "TYPE", "NPROCS"]);
+}
+
+#[test]
+fn test_json_and_raw_conflict() {
+    new_ucmd!().args(&["-J", "-r"]).fails().code_is(1);
+}
