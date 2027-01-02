@@ -5,14 +5,23 @@
 
 use clap::{crate_version, Arg, ArgAction, Command};
 use std::fs;
-use uucore::{error::UResult, format_usage};
+use uucore::{
+    error::{set_exit_code, UResult},
+    format_usage,
+};
 
 const ABOUT: &str = "Politely refuse a login.";
 const USAGE: &str = "{} [options]";
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
-    let _matches = uu_app().try_get_matches_from(args)?;
+    // Like util-linux, --help and --version print their text but still exit
+    // 1, an unknown option is a usage error, and operands are ignored.
+    if let Err(err) = uu_app().try_get_matches_from(args) {
+        let _ = err.print();
+        set_exit_code(1);
+        return Ok(());
+    }
 
     // Try to read custom message from /etc/nologin.txt
     let message = match fs::read_to_string("/etc/nologin.txt") {
@@ -21,7 +30,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     };
 
     println!("{}", message);
-    std::process::exit(1);
+    set_exit_code(1);
+    Ok(())
 }
 
 pub fn uu_app() -> Command {
@@ -87,5 +97,12 @@ pub fn uu_app() -> Command {
                 .long("restricted")
                 .help("does nothing (for compatibility)")
                 .action(ArgAction::SetTrue),
+        )
+        // util-linux ignores operands.
+        .arg(
+            Arg::new("operands")
+                .num_args(0..)
+                .hide(true)
+                .action(ArgAction::Append),
         )
 }
