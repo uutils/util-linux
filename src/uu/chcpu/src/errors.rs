@@ -16,7 +16,7 @@ pub enum ChCpuError {
     #[error("CPU {0} is not hot pluggable")]
     CpuNotHotPluggable(usize),
 
-    #[error("this system does not support rescanning of CPUs")]
+    #[error("This system does not support rescanning of CPUs")]
     CpuRescanUnsupported,
 
     #[error("first element of CPU list range is greater than its last element")]
@@ -43,7 +43,7 @@ pub enum ChCpuError {
     #[error("data is not an integer '{0}'")]
     NotInteger(String),
 
-    #[error("this system does not support setting the dispatching mode of CPUs")]
+    #[error("This system does not support setting the dispatching mode of CPUs")]
     SetCpuDispatchUnsupported,
 }
 
