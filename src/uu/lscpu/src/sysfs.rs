@@ -13,6 +13,8 @@ use uucore::{
     parser::parse_size,
 };
 
+use crate::cpu_set::CpuSet;
+
 /// `Path::join` discards the root when the joined path is absolute, so strip
 /// the leading separator before joining.
 pub fn system_path(root: &Path, path: &str) -> PathBuf {
@@ -65,12 +67,10 @@ pub enum CacheType {
 }
 
 impl CpuTopology {
-    pub fn new(root: &Path) -> UResult<Self> {
+    pub fn new(root: &Path, online_cpus: &CpuSet) -> UResult<Self> {
         let mut out: Vec<Cpu> = vec![];
 
-        let online_cpus = parse_cpu_list(&read_online_cpus(root)?)?;
-
-        for cpu_index in online_cpus {
+        for cpu_index in online_cpus.iter() {
             let cpu_dir = system_path(root, &format!("/sys/devices/system/cpu/cpu{cpu_index}/"));
 
             // Keep reporting partial topology when sysfs is incomplete: -1
@@ -150,7 +150,6 @@ impl CacheSize {
     }
 }
 
-// TODO: respect `--hex` option and output the bitmask instead of human-readable range
 pub fn read_online_cpus(root: &Path) -> UResult<String> {
     let path = system_path(root, "/sys/devices/system/cpu/online");
 
@@ -267,48 +266,6 @@ fn vulnerability_name(file_name: &str) -> String {
     let mut name = first.to_uppercase().collect::<String>();
     name.push_str(chars.as_str());
     name.replace('_', " ")
-}
-
-fn parse_cpu_index(value: &str) -> UResult<usize> {
-    value
-        .trim()
-        .parse::<usize>()
-        .map_err(|_| USimpleError::new(1, format!("Invalid CPU index value: {value}")))
-}
-
-// Takes in a human-readable list of CPUs, and returns a list of indices parsed from that list
-// These can come in the form of a plain range like `X-Y`, or a comma-separated ranges and indices ie. `1,3-4,7-8,10`
-// Kernel docs with examples: https://www.kernel.org/doc/html/latest/admin-guide/cputopology.html
-fn parse_cpu_list(list: &str) -> UResult<Vec<usize>> {
-    let mut out: Vec<usize> = vec![];
-    let list = list.trim();
-
-    if list.is_empty() {
-        return Ok(out);
-    }
-
-    for part in list.split(',') {
-        let part = part.trim();
-
-        if part.is_empty() {
-            return Err(USimpleError::new(1, "Invalid empty CPU list entry"));
-        }
-
-        if let Some((start, end)) = part.split_once('-') {
-            let start = parse_cpu_index(start)?;
-            let end = parse_cpu_index(end)?;
-
-            if start > end {
-                return Err(USimpleError::new(1, format!("Invalid CPU range: {part}")));
-            }
-
-            out.extend(start..=end);
-        } else {
-            out.push(parse_cpu_index(part)?);
-        }
-    }
-
-    Ok(out)
 }
 
 #[test]
@@ -459,30 +416,4 @@ fn test_vulnerability_name() {
     assert_eq!(vulnerability_name("spectre_v1"), "Spectre v1");
     assert_eq!(vulnerability_name("meltdown"), "Meltdown");
     assert_eq!(vulnerability_name(""), "");
-}
-
-#[test]
-fn test_parse_cpu_list() {
-    assert_eq!(parse_cpu_list("").unwrap(), Vec::<usize>::new());
-    assert_eq!(
-        parse_cpu_list("1-3").unwrap(),
-        Vec::<usize>::from([1, 2, 3])
-    );
-    assert_eq!(
-        parse_cpu_list("1,2,3").unwrap(),
-        Vec::<usize>::from([1, 2, 3])
-    );
-    assert_eq!(
-        parse_cpu_list("1,3-6,8").unwrap(),
-        Vec::<usize>::from([1, 3, 4, 5, 6, 8])
-    );
-    assert_eq!(
-        parse_cpu_list("1-2,3-5,7").unwrap(),
-        Vec::<usize>::from([1, 2, 3, 4, 5, 7])
-    );
-
-    assert!(parse_cpu_list("1-").is_err());
-    assert!(parse_cpu_list("a").is_err());
-    assert!(parse_cpu_list("3-1").is_err());
-    assert!(parse_cpu_list("1,,2").is_err());
 }
