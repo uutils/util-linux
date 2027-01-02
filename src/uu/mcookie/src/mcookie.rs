@@ -12,15 +12,17 @@ use clap::{crate_version, Arg, ArgAction, Command};
 use md5::{Digest, Md5};
 use rand::Rng;
 use uucore::{
-    error::{UResult, USimpleError},
+    error::{strip_errno, UResult, USimpleError},
     format_usage,
     parser::parse_size,
+    show_error,
 };
 
 mod options {
     pub const FILE: &str = "file";
     pub const MAX_SIZE: &str = "max-size";
     pub const VERBOSE: &str = "verbose";
+    pub const OPERANDS: &str = "operands";
 }
 
 const ABOUT: &str = "Generate magic cookies for xauth.";
@@ -68,14 +70,17 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         } else {
             input_name = file_path;
             let open_result = File::open(file_path);
-            if let Err(err) = open_result {
-                eprintln!("mcookie: cannot open {file_path}: {err}");
-                continue;
-            }
-
-            let f = open_result.unwrap();
+            let f = match open_result {
+                Ok(f) => f,
+                Err(err) => {
+                    show_error!("cannot open {file_path}: {}", strip_errno(&err));
+                    continue;
+                }
+            };
+            // A seed that cannot be read, such as a directory, counts for
+            // whatever was read before the failure, like util-linux.
             let mut limited_reader = f.take(max_size);
-            limited_reader.read_to_end(&mut buffer)?;
+            let _ = limited_reader.read_to_end(&mut buffer);
         }
 
         if verbose {
@@ -92,7 +97,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     hasher.update(rand_bytes);
 
     if verbose {
-        eprintln!("Got {RANDOM_BYTES} bytes from randomness source");
+        eprintln!("Got {RANDOM_BYTES} bytes from getrandom() function");
     }
 
     let result = hasher.finalize();
@@ -134,6 +139,14 @@ pub fn uu_app() -> Command {
                 .short('v')
                 .long("verbose")
                 .action(ArgAction::SetTrue)
+                .overrides_with(options::VERBOSE)
                 .help("explain what is being done"),
+        )
+        // util-linux accepts and ignores operands.
+        .arg(
+            Arg::new(options::OPERANDS)
+                .num_args(0..)
+                .hide(true)
+                .action(ArgAction::Append),
         )
 }
