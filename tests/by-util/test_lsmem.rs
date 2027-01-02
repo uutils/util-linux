@@ -249,6 +249,30 @@ fn test_json_bytes() {
 }
 
 #[test]
+fn test_json_output_all() {
+    // NODE is a JSON number, like SIZE with --bytes.
+    let test_root = TestSysMemory::new();
+    sysroot_test_with_args(
+        &test_root,
+        "test_lsmem_json_output_all.expected",
+        &["-J", "--output-all"],
+    );
+}
+
+#[test]
+fn test_json_empty_zones() {
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(0, "valid_zones", None);
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,ZONES", "-J"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("\"zones\": null");
+}
+
+#[test]
 fn test_json_noheadings() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(
@@ -260,7 +284,7 @@ fn test_json_noheadings() {
 
 #[test]
 fn test_node_missing() {
-    // Without any node entry, NODE is empty.
+    // Without any node entry, NODE is empty (null in JSON).
     let test_root = TestSysMemory::new();
     for i in MEMORY_BLOCK_IDS {
         std::fs::remove_dir_all(test_root.block_dir(i).join("node0")).unwrap();
@@ -275,6 +299,13 @@ fn test_node_missing() {
             "BLOCK=\"0-6\" NODE=\"\"\n",
             "BLOCK=\"32-149\" NODE=\"\"\n",
         ));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,NODE", "-J"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("\"node\": null");
 }
 
 #[test]
@@ -340,6 +371,77 @@ fn test_node_dangling_symlink() {
         .succeeds()
         .no_stderr()
         .stdout_is(concat!(" BLOCK NODE\n", "   0-6    0\n", "32-149    0\n",));
+}
+
+#[test]
+fn test_output_append() {
+    // A list starting with '+' is appended to the default columns.
+    let test_root = TestSysMemory::new();
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "+node,zones", "-r"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "RANGE SIZE STATE REMOVABLE BLOCK NODE ZONES\n",
+            "0x0000000000000000-0x0000000007ffffff 128M online yes 0 0 None\n",
+            "0x0000000008000000-0x0000000037ffffff 768M online yes 1-6 0 DMA32\n",
+            "0x0000000100000000-0x00000004afffffff 14.8G online yes 32-149 0 Normal\n",
+        ));
+}
+
+#[test]
+fn test_output_all_append() {
+    // With --output-all (in either order), '+' appends and no '+' replaces.
+    let test_root = TestSysMemory::new();
+    let expected = concat!(
+        "RANGE SIZE STATE REMOVABLE BLOCK NODE ZONES NODE\n",
+        "0x0000000000000000-0x0000000007ffffff 128M online yes 0 0 None 0\n",
+        "0x0000000008000000-0x0000000037ffffff 768M online yes 1-6 0 DMA32 0\n",
+        "0x0000000100000000-0x00000004afffffff 14.8G online yes 32-149 0 Normal 0\n",
+    );
+    for args in [
+        ["--output-all", "-o", "+NODE", "-r"],
+        ["-o", "+NODE", "--output-all", "-r"],
+    ] {
+        new_ucmd!()
+            .arg("-s")
+            .arg(test_root.sysroot.path())
+            .args(&args)
+            .succeeds()
+            .no_stderr()
+            .stdout_is(expected);
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["--output-all", "-o", "BLOCK", "-r"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is("BLOCK\n0-6\n32-149\n");
+}
+
+#[test]
+fn test_output_unknown_column() {
+    // util-linux reports the rest of the list starting at the unknown column.
+    let test_root = TestSysMemory::new();
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "foo,RANGE"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: unknown column: foo,RANGE\n");
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "+foo"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: unknown column: foo\n");
 }
 
 #[test]
@@ -454,6 +556,14 @@ fn test_removable_offline() {
             "BLOCK=\"32-40\" REMOVABLE=\"\" STATE=\"offline\"\n",
             "BLOCK=\"41-149\" REMOVABLE=\"yes\" STATE=\"online\"\n",
         ));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&args)
+        .arg("-J")
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("\"removable\": false");
 }
 
 #[test]
@@ -495,6 +605,82 @@ fn test_split_state() {
         "test_lsmem_split_state.expected",
         &["-S", "state"],
     );
+}
+
+#[test]
+fn test_split_none() {
+    // "none" (in any case) and non-splittable columns both disable splitting.
+    // Vary all splittable attributes across contiguous blocks 0-6.
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(2, "state", Some("offline\n"));
+    test_root.set_block_attr(3, "removable", Some("0\n"));
+    std::fs::remove_dir_all(test_root.block_dir(4).join("node0")).unwrap();
+    write_file_content(&test_root.block_dir(4).join("node1"), ".gitkeep", "");
+    for split in ["none", "NONE", "range", "Range,SIZE,block"] {
+        new_ucmd!()
+            .arg("-s")
+            .arg(test_root.sysroot.path())
+            .args(&["-S", split, "-o", "RANGE,STATE,BLOCK", "--summary=never"])
+            .succeeds()
+            .no_stderr()
+            .stdout_is(concat!(
+                "RANGE                                  STATE  BLOCK\n",
+                "0x0000000000000000-0x0000000037ffffff online    0-6\n",
+                "0x0000000100000000-0x00000004afffffff online 32-149\n",
+            ));
+    }
+}
+
+#[test]
+fn test_split_unknown_column() {
+    // util-linux reports the rest of the list starting at the unknown column.
+    let test_root = TestSysMemory::new();
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-S", "foo,state"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: unknown column: foo,state\n");
+    // "none" is only special on its own.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-S", "state,none"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: unknown column: none\n");
+    // Empty list items are rejected as unknown columns.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-S", "state,,node"])
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("lsmem: unknown column: ,node\n");
+}
+
+#[test]
+fn test_split_leading_plus() {
+    let test_root = TestSysMemory::new();
+    test_root.set_block_attr(2, "state", Some("offline\n"));
+    test_root.set_block_attr(3, "removable", Some("0\n"));
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-S", "+state", "-o", "BLOCK,STATE", "-r"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "BLOCK STATE\n",
+            "0-1 online\n",
+            "2 offline\n",
+            "3-6 online\n",
+            "32-149 online\n",
+        ));
 }
 
 #[test]
@@ -656,6 +842,82 @@ fn test_table_all() {
 fn test_table_bytes() {
     let test_root = TestSysMemory::new();
     sysroot_test_with_args(&test_root, "test_lsmem_table_bytes.expected", &["-b"]);
+}
+
+#[test]
+fn test_table_last_column_not_padded() {
+    let test_root = TestSysMemory::new();
+    for i in 32..=40 {
+        test_root.set_block_attr(i, "state", Some("offline\n"));
+    }
+    // A left-aligned last column is not padded on the right.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "STATE,RANGE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "  STATE RANGE\n",
+            " online 0x0000000000000000-0x0000000037ffffff\n",
+            "offline 0x0000000100000000-0x0000000147ffffff\n",
+            " online 0x0000000148000000-0x00000004afffffff\n",
+        ));
+    // An empty right-aligned last cell is not padded either; only the separator remains.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-o", "BLOCK,STATE,REMOVABLE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            " BLOCK   STATE REMOVABLE\n",
+            "   0-6  online       yes\n",
+            " 32-40 offline \n",
+            "41-149  online       yes\n",
+        ));
+}
+
+#[test]
+fn test_table_noheadings_column_widths() {
+    // Without headers, columns are only as wide as their data (except SIZE,
+    // which keeps a minimum width of 5). Empty columns have width 0.
+    let test_root = TestSysMemory::new();
+    for i in 32..=40 {
+        test_root.set_block_attr(i, "state", Some("offline\n"));
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-n", "-o", "BLOCK,REMOVABLE,STATE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is(concat!(
+            "   0-6 yes  online\n",
+            " 32-40     offline\n",
+            "41-149 yes  online\n",
+        ));
+
+    // SIZE keeps a minimum width of 5 with --noheadings even for 4-char values.
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-n", "-a", "-o", "BLOCK,SIZE", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_contains("  0  128M\n");
+
+    let test_root = TestSysMemory::new();
+    for i in MEMORY_BLOCK_IDS {
+        std::fs::remove_dir_all(test_root.block_dir(i).join("node0")).unwrap();
+    }
+    new_ucmd!()
+        .arg("-s")
+        .arg(test_root.sysroot.path())
+        .args(&["-n", "-o", "NODE,BLOCK", "--summary=never"])
+        .succeeds()
+        .no_stderr()
+        .stdout_is("    0-6\n 32-149\n");
 }
 
 #[test]
