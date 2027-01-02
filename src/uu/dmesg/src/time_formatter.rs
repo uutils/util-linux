@@ -65,6 +65,7 @@ impl ReltimeFormatter {
             State::Initial => date_time.format("%b%d %H:%M").to_string(),
             _ if minute_changes => date_time.format("%b%d %H:%M").to_string(),
             State::AfterBoot => Self::delta(0),
+            State::Delta if self.prev_timestamp_us == 0 => Self::delta(0),
             State::Delta => Self::delta(timestamp_us - self.prev_timestamp_us),
         };
         self.prev_timestamp_us = timestamp_us;
@@ -95,6 +96,7 @@ impl DeltaFormatter {
 
     pub fn format(&mut self, timestamp_us: i64) -> String {
         let format_res = match self.state {
+            State::Delta if self.prev_timestamp_us == 0 => Self::delta(0),
             State::Delta => Self::delta(timestamp_us - self.prev_timestamp_us),
             _ => Self::delta(0),
         };
