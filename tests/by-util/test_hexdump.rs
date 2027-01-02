@@ -365,3 +365,73 @@ fn test_hexdump_skip_beyond_file() {
         .succeeds()
         .stdout_is("00000064\n");
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_hexdump_write_error() {
+    let dev_full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+
+    new_ucmd!()
+        .arg("-C")
+        .pipe_in("abc")
+        .set_stdout(dev_full)
+        .fails()
+        .code_is(1)
+        .no_stdout()
+        .stderr_is("hexdump: write error: No space left on device\n");
+}
+
+#[test]
+#[cfg(unix)]
+fn test_hexdump_broken_pipe() {
+    let ts = TestScenario::new(uutests::util_name!());
+    let mut child = ts
+        .cmd_shell(format!(
+            "trap '' PIPE; exec '{}' {} -C -v",
+            ts.bin_path.display(),
+            ts.util_name
+        ))
+        .set_stdin(std::fs::File::open("/dev/zero").unwrap())
+        .set_stdout(std::process::Stdio::piped())
+        .run_no_wait();
+    child.close_stdout();
+    child.wait().unwrap().success().no_stderr();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_hexdump_terminal_output_is_line_buffered() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let pty = nix::pty::openpty(None, None).unwrap();
+    let mut child = new_ucmd!()
+        .arg("-C")
+        .set_stdin(std::process::Stdio::piped())
+        .set_stdout(pty.slave)
+        .run_no_wait();
+    child.write_in("0123456789abcdef");
+
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        BufReader::new(std::fs::File::from(pty.master))
+            .read_line(&mut line)
+            .unwrap();
+        sender.send(line).unwrap();
+    });
+    let line = receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the first line should reach the terminal before stdin ends");
+    assert_eq!(
+        line,
+        "00000000  30 31 32 33 34 35 36 37  38 39 61 62 63 64 65 66  |0123456789abcdef|\r\n"
+    );
+
+    child.close_stdin();
+    child.wait().unwrap().success();
+}
