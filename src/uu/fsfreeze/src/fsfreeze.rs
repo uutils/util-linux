@@ -3,39 +3,100 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use clap::{crate_version, Arg, ArgAction, ArgGroup, Command};
+use clap::{crate_version, Arg, ArgAction, Command};
 #[cfg(target_os = "linux")]
 use std::{fs::File, io, os::fd::AsRawFd};
 #[cfg(target_os = "linux")]
-use uucore::{error::UIoError, libc};
+use thiserror::Error;
 use uucore::{error::UResult, format_usage};
+#[cfg(target_os = "linux")]
+use uucore::{
+    error::{strip_errno, UError},
+    libc,
+};
 
 const ABOUT: &str = "suspends or resumes modifications to a mounted filesystem";
 const USAGE: &str = "{} <--freeze|--unfreeze> <MOUNTPOINT>";
 
 #[cfg(target_os = "linux")]
+#[derive(Debug, Error)]
+enum FsfreezeError {
+    #[error("mutually exclusive arguments: --freeze --unfreeze")]
+    MutuallyExclusive,
+    #[error("neither --freeze or --unfreeze specified")]
+    NoOperation,
+    #[error("no filename specified")]
+    NoFilename,
+    #[error("unexpected number of arguments")]
+    UnexpectedArguments,
+    #[error("cannot open {path}: {}", strip_errno(.source))]
+    Open { path: String, source: io::Error },
+    #[error("stat of {path} failed: {}", strip_errno(.source))]
+    Stat { path: String, source: io::Error },
+    #[error("{0}: is not a directory")]
+    NotADirectory(String),
+    #[error("{path}: {operation} failed: {}", strip_errno(.source))]
+    Ioctl {
+        path: String,
+        operation: &'static str,
+        source: io::Error,
+    },
+}
+
+#[cfg(target_os = "linux")]
+impl UError for FsfreezeError {
+    fn usage(&self) -> bool {
+        matches!(self, Self::UnexpectedArguments)
+    }
+}
+
+#[cfg(target_os = "linux")]
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let matches: clap::ArgMatches = uu_app().try_get_matches_from(args)?;
-    let mountpoint = matches.get_one::<String>("mountpoint").unwrap();
-    let file = File::open(mountpoint)?;
-    let metadata = file.metadata()?;
+    let (freeze, unfreeze) = (matches.get_flag("freeze"), matches.get_flag("unfreeze"));
+    if freeze && unfreeze {
+        return Err(FsfreezeError::MutuallyExclusive.into());
+    }
+    if !freeze && !unfreeze {
+        return Err(FsfreezeError::NoOperation.into());
+    }
+    let mountpoints: Vec<&String> = matches
+        .get_many::<String>("mountpoint")
+        .map(|values| values.collect())
+        .unwrap_or_default();
+    let mountpoint = match mountpoints.as_slice() {
+        [] => return Err(FsfreezeError::NoFilename.into()),
+        [mountpoint] => *mountpoint,
+        _ => return Err(FsfreezeError::UnexpectedArguments.into()),
+    };
+    let file = File::open(mountpoint).map_err(|source| FsfreezeError::Open {
+        path: mountpoint.clone(),
+        source,
+    })?;
+    let metadata = file.metadata().map_err(|source| FsfreezeError::Stat {
+        path: mountpoint.clone(),
+        source,
+    })?;
     if !metadata.is_dir() {
-        return Err(UIoError::new(io::ErrorKind::InvalidData, "not a directory"));
+        return Err(FsfreezeError::NotADirectory(mountpoint.clone()).into());
     }
 
-    let (op_name, op_code) = if matches.get_flag("freeze") {
+    let (operation, op_code) = if freeze {
         ("freeze", linux_raw_sys::ioctl::FIFREEZE)
     } else {
         ("unfreeze", linux_raw_sys::ioctl::FITHAW)
     };
 
+    // SAFETY: `file` keeps the descriptor open during the call, and FIFREEZE and
+    // FITHAW ignore their integer argument, so no memory is read or written.
     if unsafe { libc::ioctl(file.as_raw_fd(), op_code.into(), 0) } < 0 {
-        uucore::show_error!(
-            "failed to {} the filesystem: {}",
-            op_name,
-            UIoError::from(io::Error::last_os_error())
-        );
+        return Err(FsfreezeError::Ioctl {
+            path: mountpoint.clone(),
+            operation,
+            source: io::Error::last_os_error(),
+        }
+        .into());
     }
     Ok(())
 }
@@ -51,25 +112,23 @@ pub fn uu_app() -> Command {
                 .short('f')
                 .long("freeze")
                 .help("freeze the filesystem")
-                .action(ArgAction::SetTrue),
+                .action(ArgAction::SetTrue)
+                .overrides_with("freeze"),
         )
         .arg(
             Arg::new("unfreeze")
                 .short('u')
                 .long("unfreeze")
                 .help("unfreeze the filesystem")
-                .action(ArgAction::SetTrue),
+                .action(ArgAction::SetTrue)
+                .overrides_with("unfreeze"),
         )
         .arg(
             Arg::new("mountpoint")
                 .help("mountpoint of the filesystem")
-                .required(true)
-                .action(ArgAction::Set),
-        )
-        .group(
-            ArgGroup::new("action")
-                .required(true)
-                .args(["freeze", "unfreeze"]),
+                .hide(true)
+                .num_args(0..)
+                .action(ArgAction::Append),
         )
 }
 
