@@ -1639,6 +1639,7 @@ dependencies = [
  "uu_setpgid",
  "uu_setsid",
  "uu_uuidgen",
+ "uu_wall",
  "uucore",
  "uuid",
  "uutests",
@@ -1866,6 +1867,18 @@ dependencies = [
  "uucore",
  "uuid",
  "windows",
+]
+
+[[package]]
+name = "uu_wall"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "clap",
+ "libc",
+ "nix 0.32.0",
+ "thiserror",
+ "uucore",
 ]
 
 [[package]]
